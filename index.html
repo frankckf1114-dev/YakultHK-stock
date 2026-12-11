@@ -543,6 +543,8 @@
       font-size: 0.8rem;
       font-weight: 600;
       font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .history-detail { font-size: 0.85rem; color: var(--muted); }
     .hist-actions {
@@ -764,7 +766,7 @@
   <div class="container">
     <div id="installBanner" class="card install-banner" style="display:none;">
       <div class="card-title">加到主畫面</div>
-      <p class="hint">安裝後可像 App 一樣離線使用。</p>
+      <p class="hint">手機可按下面按鈕安裝。平板請用 Chrome 右上角選單 →「加到主畫面」，不要按「安裝應用程式」。</p>
       <button class="btn btn-primary" id="btnInstall" style="display:none;" onclick="triggerInstall()">立即安裝</button>
       <div id="installHint" class="hint" style="margin-top:8px;margin-bottom:0;"></div>
     </div>
@@ -1581,6 +1583,12 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
     }
 
     const DAY_NAMES = ['日','一','二','三','四','五','六'];
+    function formatDateWithWeek(dateStr) {
+      if (!dateStr) return '';
+      const d = new Date(dateStr + 'T12:00:00');
+      if (isNaN(d.getTime())) return dateStr;
+      return dateStr + '（' + DAY_NAMES[d.getDay()] + '）';
+    }
     // 是否以「支」為單位（Joie、Y1000）；其餘以「排」
     function isBottleUnit(prodId) {
       return prodId === 'y1000' || (prodId && String(prodId).indexOf('joie_') === 0);
@@ -3444,7 +3452,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
 
       const last = getLastRecord(storeId, date);
       $('lastVisitInfo').textContent = last
-        ? `上次：${last.date}`
+        ? `上次：${formatDateWithWeek(last.date)}`
         : '尚無歷史記錄';
 
       getStoreProducts(storeId).forEach(p => {
@@ -3494,7 +3502,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
         editingOriginal.date === date;
 
       $('lastVisitInfo').textContent = last
-        ? `上次：${last.date}`
+        ? `上次：${formatDateWithWeek(last.date)}`
         : '尚無歷史記錄';
 
       const prods = getStoreProducts(storeId);
@@ -4907,7 +4915,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
           '<div class="history-item">' +
             '<div class="history-header">' +
               '<span>' + r.storeName + '</span>' +
-              '<span class="history-date">' + r.date + '</span>' +
+              '<span class="history-date">' + formatDateWithWeek(r.date) + '</span>' +
             '</div>' +
             '<div class="history-detail">' + table + '</div>' +
             '<div class="hist-actions">' +
@@ -5011,7 +5019,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
         const name = r.storeName || r.storeId || '';
         const date = r.date || '';
         return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #f0f0f0;">' +
-          '<div style="font-size:0.85rem;"><strong>' + name + '</strong>　' + date +
+          '<div style="font-size:0.85rem;"><strong>' + name + '</strong>　' + formatDateWithWeek(date) +
           '<div style="font-size:0.75rem;color:var(--muted);">約 ' + remain + ' 小時內可復原</div></div>' +
           '<button type="button" class="btn btn-secondary" style="width:auto;padding:6px 10px;font-size:0.8rem;" onclick="restoreFromTrash(\'' +
           String(r.storeId).replace(/'/g, '') + '\',\'' + String(date).replace(/'/g, '') + '\')">復原</button></div>';
@@ -7346,13 +7354,27 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       deferredInstallPrompt = e;
+      if (isAndroidTablet()) return;
       const ban = document.getElementById('installBanner');
       const btn = document.getElementById('btnInstall');
       if (ban) ban.style.display = 'block';
       if (btn) btn.style.display = 'block';
     });
 
+    function isAndroidTablet() {
+      const ua = navigator.userAgent || '';
+      if (!/Android/i.test(ua)) return false;
+      const shortSide = Math.min(window.innerWidth || 0, window.innerHeight || 0);
+      return shortSide >= 600 || !/Mobile/i.test(ua);
+    }
+
     function triggerInstall() {
+      if (isAndroidTablet()) {
+        const hint = document.getElementById('installHint');
+        if (hint) hint.textContent = '呢部平板不要用「安裝應用程式」。請開 Chrome 選單 ⋮ →「加到主畫面」。如果已經裝咗，先長按圖示移除。';
+        if (typeof showToast === 'function') showToast('平板請用「加到主畫面」，不要安裝應用程式');
+        return;
+      }
       if (!deferredInstallPrompt) return;
       deferredInstallPrompt.prompt();
       deferredInstallPrompt.userChoice.then(() => {
@@ -7365,6 +7387,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
     function showInstallHint() {
       const ban = document.getElementById('installBanner');
       const hint = document.getElementById('installHint');
+      const btn = document.getElementById('btnInstall');
       if (!ban || !hint) return;
       const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
       const isStandalone = window.matchMedia('(display-mode: standalone)').matches
@@ -7376,6 +7399,9 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       ban.style.display = 'block';
       if (isIOS) {
         hint.innerHTML = 'iPhone：點 Safari 底部分享按鈕 ⎋ →「加入主畫面」';
+      } else if (isAndroidTablet()) {
+        hint.innerHTML = '平板：Chrome 選單 ⋮ →「加到主畫面」。不要選「安裝應用程式」，否則會停在公仔畫面。';
+        if (btn) btn.style.display = 'none';
       } else if (!deferredInstallPrompt) {
         hint.innerHTML = 'Android Chrome：選單 ⋮ →「安裝應用程式」或「加到主畫面」';
       }
@@ -7383,7 +7409,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
 
     // Service Worker（正式檔案，滿足 Chrome「安裝應用程式」條件）
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js?v=24').then(function (reg) {
+      navigator.serviceWorker.register('./sw.js?v=27').then(function (reg) {
         // 每次打開檢查更新，唔使清網站資料
         try { reg.update(); } catch (e) {}
         if (reg.waiting) {
@@ -7402,13 +7428,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
           });
         });
       }).catch(function () {});
-      // 新 SW 接管後自動重整一次
-      var refreshing = false;
-      navigator.serviceWorker.addEventListener('controllerchange', function () {
-        if (refreshing) return;
-        refreshing = true;
-        window.location.reload();
-      });
+      // 不在啟動時自動重新整理，避免部分平板卡在公仔啟動畫面又跳去開 Chrome
     }
 
     

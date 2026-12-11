@@ -1,5 +1,5 @@
-// stock-v12：網絡優先；強制刷新舊快取（一至六行程改為單張合併長圖）
-const CACHE = 'stock-v24';
+// stock-v25：導航不攔截，避免安裝後卡在啟動畫面
+const CACHE = 'stock-v27';
 const ASSETS = [
   './',
   './index.html',
@@ -28,6 +28,8 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
+  // 開頁交給瀏覽器。攔截導航會令部分平板安裝後一直停在公仔啟動畫面。
+  if (req.mode === 'navigate') return;
 
   event.respondWith(
     fetch(req)
@@ -38,8 +40,6 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() =>
-        caches.match(req).then((cached) => cached || caches.match('./index.html'))
-      )
+      .catch(() => caches.match(req))
   );
 });
