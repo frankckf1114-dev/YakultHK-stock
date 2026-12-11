@@ -879,6 +879,38 @@
     <!-- 價錢頁已取消 -->
     <div id="page-tools" class="hidden" style="display:none !important;" aria-hidden="true"></div>
 
+    <div id="page-prices" class="hidden">
+      <div class="card">
+        <div class="card-title">集團價錢</div>
+        <p style="font-size:0.8rem;color:var(--muted);margin-bottom:10px;">設定某集團喺一段期間用嘅價錢。結束日期可留空，代表一直用到下一段價錢開始為止。儲存後會同步到雲端。</p>
+        <div style="margin-bottom:8px;">
+          <label>集團</label>
+          <select id="scheduleChain" onchange="loadScheduleForm()">
+            <option value="">請選擇集團</option>
+            <option value="百佳">百佳</option>
+            <option value="惠康">惠康</option>
+            <option value="一田">一田</option>
+            <option value="Aeon">Aeon</option>
+            <option value="Donki">Donki</option>
+            <option value="佳寶">佳寶</option>
+            <option value="其他">其他</option>
+          </select>
+        </div>
+        <div style="display:flex;gap:8px;margin-bottom:8px;">
+          <div style="flex:1;">
+            <label>開始日期</label>
+            <input type="date" id="scheduleEffectiveDate">
+          </div>
+          <div style="flex:1;">
+            <label>結束日期（可留空）</label>
+            <input type="date" id="scheduleEndDate">
+          </div>
+        </div>
+        <div id="schedulePrices"></div>
+        <button type="button" class="btn btn-primary" style="margin-bottom:12px;" onclick="saveSchedule()">儲存集團價錢</button>
+        <div id="scheduleSummary" style="font-size:0.85rem;color:var(--muted);"></div>
+      </div>
+    </div>
     <div id="page-settings" class="hidden">
       <div class="card">
         <div class="card-title">資料管理</div>
@@ -969,36 +1001,6 @@
         </div>
       </div>
       <div class="card">
-        <div class="card-title">集團價錢</div>
-        <p style="font-size:0.8rem;color:var(--muted);margin-bottom:10px;">設定某集團喺一段期間用嘅價錢。結束日期可留空，代表一直用到下一段價錢開始為止。儲存後會同步到雲端。</p>
-        <div style="margin-bottom:8px;">
-          <label>集團</label>
-          <select id="scheduleChain" onchange="loadScheduleForm()">
-            <option value="">請選擇集團</option>
-            <option value="百佳">百佳</option>
-            <option value="惠康">惠康</option>
-            <option value="一田">一田</option>
-            <option value="Aeon">Aeon</option>
-            <option value="Donki">Donki</option>
-            <option value="佳寶">佳寶</option>
-            <option value="其他">其他</option>
-          </select>
-        </div>
-        <div style="display:flex;gap:8px;margin-bottom:8px;">
-          <div style="flex:1;">
-            <label>開始日期</label>
-            <input type="date" id="scheduleEffectiveDate">
-          </div>
-          <div style="flex:1;">
-            <label>結束日期（可留空）</label>
-            <input type="date" id="scheduleEndDate">
-          </div>
-        </div>
-        <div id="schedulePrices"></div>
-        <button type="button" class="btn btn-primary" style="margin-bottom:12px;" onclick="saveSchedule()">儲存集團價錢</button>
-        <div id="scheduleSummary" style="font-size:0.85rem;color:var(--muted);"></div>
-      </div>
-      <div class="card">
         <div class="card-title">通知</div>
         <button class="btn btn-secondary" style="margin-bottom:16px;" onclick="requestNotifyPermission()">開啟系統通知權限</button>
         <div class="card-title">區內資料同步</div>
@@ -1086,6 +1088,10 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
     <button id="nav-history" onclick="showPage('history')">
       <svg class="nav-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2"/></svg>
       <span>歷史</span>
+    </button>
+    <button id="nav-prices" onclick="showPage('prices')">
+      <svg class="nav-ico" viewBox="0 0 24 24"><path d="M12 3v18M8 7c0-1.7 1.8-3 4-3s4 1.3 4 3-1.8 3-4 3-4 1.3-4 3 1.8 3 4 3 4-1.3 4-3"/></svg>
+      <span>價錢</span>
     </button>
     <button id="nav-settings" onclick="showPage('settings')">
       <svg class="nav-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 4.5v1.8M12 17.7V19.5M4.5 12h1.8M17.7 12H19.5M6.6 6.6l1.3 1.3M16.1 16.1l1.3 1.3M17.4 6.6l-1.3 1.3M7.9 16.1l-1.3 1.3"/></svg>
@@ -7405,7 +7411,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
 
     // ========== 頁面切換 ==========
     function showPage(page) {
-      ['today', 'history', 'tools', 'route', 'settings'].forEach(p => {
+      ['today', 'history', 'prices', 'tools', 'route', 'settings'].forEach(p => {
         const pg = $('page-' + p);
         const nv = $('nav-' + p);
         if (pg) pg.classList.toggle('hidden', p !== page);
@@ -7434,8 +7440,10 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
         if (typeof renderScheduleSummary === 'function') renderScheduleSummary();
         if (typeof renderStoreDiscountLogList === 'function') renderStoreDiscountLogList();
       }
-      if (page === 'settings') {
+      if (page === 'prices') {
         if (typeof loadScheduleForm === 'function') loadScheduleForm();
+      }
+      if (page === 'settings') {
         if (typeof refreshRegionSelect === 'function') refreshRegionSelect();
         if (typeof renderStoreManageList === 'function') renderStoreManageList();
         if (typeof updateBackupStatus === 'function') updateBackupStatus();
@@ -7504,7 +7512,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
 
     // Service Worker（正式檔案，滿足 Chrome「安裝應用程式」條件）
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js?v=30').then(function (reg) {
+      navigator.serviceWorker.register('./sw.js?v=31').then(function (reg) {
         // 每次打開檢查更新，唔使清網站資料
         try { reg.update(); } catch (e) {}
         if (reg.waiting) {
