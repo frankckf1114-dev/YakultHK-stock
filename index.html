@@ -300,6 +300,31 @@
       font-weight: 700;
       font-variant-numeric: tabular-nums;
     }
+    .sales-price {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 10px;
+    }
+    .sales-price .sold-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .price-field {
+      width: 132px;
+      flex-shrink: 0;
+    }
+    .price-field label { margin-bottom: 4px; color: var(--primary); }
+    input.price-inline {
+      width: 100% !important;
+      min-height: 46px !important;
+      padding: 8px 10px !important;
+      font-size: 1.15rem !important;
+      font-weight: 700;
+      text-align: right;
+    }
     .suggest {
       background: var(--success-bg);
       color: var(--success);
@@ -942,6 +967,36 @@
           </div>
           <button type="button" class="btn btn-primary" onclick="addStoreWithPwd()">新增店舖</button>
         </div>
+      </div>
+      <div class="card">
+        <div class="card-title">集團價錢</div>
+        <p style="font-size:0.8rem;color:var(--muted);margin-bottom:10px;">設定某集團喺一段期間用嘅價錢。結束日期可留空，代表一直用到下一段價錢開始為止。儲存後會同步到雲端。</p>
+        <div style="margin-bottom:8px;">
+          <label>集團</label>
+          <select id="scheduleChain" onchange="loadScheduleForm()">
+            <option value="">請選擇集團</option>
+            <option value="百佳">百佳</option>
+            <option value="惠康">惠康</option>
+            <option value="一田">一田</option>
+            <option value="Aeon">Aeon</option>
+            <option value="Donki">Donki</option>
+            <option value="佳寶">佳寶</option>
+            <option value="其他">其他</option>
+          </select>
+        </div>
+        <div style="display:flex;gap:8px;margin-bottom:8px;">
+          <div style="flex:1;">
+            <label>開始日期</label>
+            <input type="date" id="scheduleEffectiveDate">
+          </div>
+          <div style="flex:1;">
+            <label>結束日期（可留空）</label>
+            <input type="date" id="scheduleEndDate">
+          </div>
+        </div>
+        <div id="schedulePrices"></div>
+        <button type="button" class="btn btn-primary" style="margin-bottom:12px;" onclick="saveSchedule()">儲存集團價錢</button>
+        <div id="scheduleSummary" style="font-size:0.85rem;color:var(--muted);"></div>
       </div>
       <div class="card">
         <div class="card-title">通知</div>
@@ -2636,6 +2691,8 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
 
     // 新價錢已生效後，自動刪除已過期的舊預計轉價（只保留：進行中 + 即將）
     function pruneExpiredSchedules() {
+      // 集團價錢期間記錄保留作歷史，不自動刪除
+      return false;
       const data = loadScheduleData();
       const today = todayStr();
       let changed = false;
@@ -2676,13 +2733,14 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
         if (Array.isArray(v)) {
           out[chain] = v
             .filter(e => e && e.effectiveDate)
-            .map(e => ({
-              effectiveDate: e.effectiveDate,
-              prices: e.prices || {}
-            }))
+            .map(e => {
+              const entry = { effectiveDate: e.effectiveDate, prices: e.prices || {} };
+              if (e.endDate) entry.endDate = e.endDate;
+              return entry;
+            })
             .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
         } else if (v.effectiveDate) {
-          out[chain] = [{ effectiveDate: v.effectiveDate, prices: v.prices || {} }];
+          out[chain] = [Object.assign({ effectiveDate: v.effectiveDate, prices: v.prices || {} }, v.endDate ? { endDate: v.endDate } : {})];
         }
       });
       return out;
@@ -2700,8 +2758,9 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       if (!list || !list.length) return null;
       let best = null;
       for (let i = 0; i < list.length; i++) {
-        if (list[i].effectiveDate <= date) best = list[i];
-        else break;
+        if (list[i].effectiveDate > date) break;
+        if (list[i].endDate && date > list[i].endDate) continue;
+        best = list[i];
       }
       return best;
     }
@@ -2784,15 +2843,17 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       const chain = $('scheduleChain').value;
       if (!chain) {
         if ($('scheduleEffectiveDate')) $('scheduleEffectiveDate').value = '';
+        if ($('scheduleEndDate')) $('scheduleEndDate').value = '';
         $('schedulePrices').innerHTML = '';
         renderScheduleSummary();
         return;
       }
       // 新增一段時日期／價錢留白（不覆蓋其他已存時段）
       if ($('scheduleEffectiveDate')) $('scheduleEffectiveDate').value = '';
-      $('schedulePrices').innerHTML = PRODUCTS.map(p => `
+      if ($('scheduleEndDate')) $('scheduleEndDate').value = '';
+      $('schedulePrices').innerHTML = defaultProductIdsForChain(chain).map(id => getProductById(id)).filter(Boolean).map(p => `
         <div style="margin-bottom:8px;">
-          <label>${p.name} 預計價錢 ($)</label>
+          <label>${p.name} 集團價錢 ($)</label>
           <input type="number" id="sched-price-${p.id}" min="0" step="0.1" placeholder="" value="">
         </div>
       `).join('');
@@ -2807,12 +2868,19 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       }
       const effectiveDate = $('scheduleEffectiveDate').value;
       if (!effectiveDate) {
-        showToast('請選擇生效日期');
+        showToast('請選擇開始日期');
+        return;
+      }
+      const endDate = $('scheduleEndDate') ? $('scheduleEndDate').value : '';
+      if (endDate && endDate < effectiveDate) {
+        showToast('結束日期唔可以早過開始日期');
         return;
       }
       const prices = {};
       PRODUCTS.forEach(p => {
-        const v = $(`sched-price-${p.id}`).value;
+        const el = $(`sched-price-${p.id}`);
+        if (!el) return;
+        const v = el.value;
         if (v !== '') prices[p.id] = parseFloat(v);
       });
       if (!Object.keys(prices).length) {
@@ -2829,8 +2897,11 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
           effectiveDate: effectiveDate,
           prices: Object.assign({}, list[idx].prices || {}, prices)
         };
+        if (endDate) list[idx].endDate = endDate;
       } else {
-        list.push({ effectiveDate: effectiveDate, prices: prices });
+        const entry = { effectiveDate: effectiveDate, prices: prices };
+        if (endDate) entry.endDate = endDate;
+        list.push(entry);
       }
       list.sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
       data[chain] = list;
@@ -2845,6 +2916,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
         if (el) el.value = '';
       });
       if ($('scheduleEffectiveDate')) $('scheduleEffectiveDate').value = '';
+      if ($('scheduleEndDate')) $('scheduleEndDate').value = '';
       if ($('scheduleChain')) $('scheduleChain').value = '';
       if (typeof loadScheduleForm === 'function') loadScheduleForm();
       const curStore = $('storeSelect') && $('storeSelect').value;
@@ -2854,7 +2926,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       if ($('page-history') && !$('page-history').classList.contains('hidden')) {
         renderHistory();
       }
-      showToast(`${chain} ${effectiveDate} 起已儲存；更新 ${updatedCount} 筆該時段歷史`);
+      showToast(`${chain} ${effectiveDate}${endDate ? ' 至 ' + endDate : ' 起'}已儲存；更新 ${updatedCount} 筆該期間歷史`);
       if (typeof syncNow === 'function') {
         try { syncNow(false, false, true); } catch (e) {}
       }
@@ -2873,12 +2945,15 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
           break;
         }
       }
+      const entry = list.find(e => e.effectiveDate === effectiveDate);
+      const periodEnd = entry && entry.endDate ? entry.endDate : null;
       const all = loadData();
       let count = 0;
       all.forEach(r => {
         if (getStoreChain(r.storeId) !== chain) return;
         if (r.date < effectiveDate) return;
         if (endDate && r.date >= endDate) return;
+        if (periodEnd && r.date > periodEnd) return;
         if (!r.products) r.products = {};
         let changed = false;
         PRODUCTS.forEach(p => {
@@ -2913,17 +2988,18 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       // 先渲染價錢輸入框
       if (typeof loadScheduleForm === 'function') {
         // loadScheduleForm 會清空日期；改手動填
-        $('schedulePrices').innerHTML = PRODUCTS.map(p => {
+        $('schedulePrices').innerHTML = defaultProductIdsForChain(chain).map(id => getProductById(id)).filter(Boolean).map(p => {
           const v = entry.prices && entry.prices[p.id] != null ? entry.prices[p.id] : '';
           return '<div style="margin-bottom:8px;">' +
-            '<label>' + p.name + ' 預計價錢 ($)</label>' +
+            '<label>' + p.name + ' 集團價錢 ($)</label>' +
             '<input type="number" id="sched-price-' + p.id + '" min="0" step="0.1" placeholder="" value="' + v + '">' +
             '</div>';
         }).join('');
       }
       if ($('scheduleEffectiveDate')) $('scheduleEffectiveDate').value = effectiveDate;
+      if ($('scheduleEndDate')) $('scheduleEndDate').value = entry.endDate || '';
       if ($('scheduleChain')) $('scheduleChain').value = chain;
-      showToast('已載入「' + chain + '」' + effectiveDate + ' 起，修改後按儲存');
+      showToast('已載入「' + chain + '」' + effectiveDate + (entry.endDate ? ' 至 ' + entry.endDate : ' 起') + '，修改後按儲存');
       // 捲動到表單
       const card = $('scheduleEffectiveDate');
       if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -2950,18 +3026,18 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       const data = loadScheduleData();
       const chains = Object.keys(data);
       if (!chains.length) {
-        $('scheduleSummary').innerHTML = '尚未設定任何預計轉價';
+        $('scheduleSummary').innerHTML = '尚未設定任何集團價錢';
         return;
       }
       const today = todayStr();
-      let html = '<div style="font-weight:600;margin-bottom:6px;">已設定（可同時有進行中＋即將轉價）：</div>';
+      let html = '<div style="font-weight:600;margin-bottom:6px;">已設定嘅集團價錢期間：</div>';
       chains.forEach(chain => {
         const list = data[chain] || [];
         list.forEach(e => {
           const isCurrent = e.effectiveDate <= today && !getNextScheduleEntry(chain, e.effectiveDate);
           // isCurrent: 若下一段也存在但未生效，本段仍是進行中
           const next = getNextScheduleEntry(chain, e.effectiveDate);
-          const activeNow = e.effectiveDate <= today && (!next || next.effectiveDate > today);
+          const activeNow = e.effectiveDate <= today && (!e.endDate || today <= e.endDate) && (!next || next.effectiveDate > today);
           const upcoming = e.effectiveDate > today;
           let tag = '';
           if (activeNow) tag = '<span style="color:#2e7d32;font-size:0.75rem;">（進行中）</span>';
@@ -2981,7 +3057,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
           }).filter(Boolean).join('');
           html += '<div style="padding:8px 0;border-bottom:1px solid #f0f0f0;">' +
             '<div style="margin-bottom:4px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
-            '<div style="white-space:nowrap;"><strong>' + chain + '</strong>　' + (e.effectiveDate || '') + ' 起 ' + tag + '</div>' +
+            '<div style="white-space:nowrap;"><strong>' + chain + '</strong>　' + (e.effectiveDate || '') + (e.endDate ? ' 至 ' + e.endDate : ' 起') + ' ' + tag + '</div>' +
             '<span style="display:flex;gap:6px;flex-shrink:0;">' +
             '<button type="button" class="btn btn-secondary" style="padding:4px 8px;font-size:0.75rem;width:auto;" onclick="editScheduleEntry(\'' + chain + '\',\'' + e.effectiveDate + '\')">修改</button>' +
             '<button type="button" class="btn" style="padding:4px 8px;font-size:0.75rem;width:auto;background:#dc3545;color:#fff;" onclick="deleteScheduleEntry(\'' + chain + '\',\'' + e.effectiveDate + '\')">刪除</button>' +
@@ -3221,10 +3297,12 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       PRODUCTS.forEach(p => {
         const s = $('stock-' + p.id);
         const o = $('order-' + p.id);
+        const prEl = $('price-' + p.id);
         const stock = s ? String(s.value || '') : '';
         const order = o ? String(o.value || '') : '';
-        products[p.id] = { stock: stock, order: order };
-        if (stock.trim() !== '' || order.trim() !== '') has = true;
+        const price = prEl ? String(prEl.value || '') : '';
+        products[p.id] = { stock: stock, order: order, price: price };
+        if (stock.trim() !== '' || order.trim() !== '' || price.trim() !== '') has = true;
       });
       if (!has && !storeId) return null;
       return {
@@ -3275,8 +3353,10 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
         if (!pr) return;
         const s = $('stock-' + p.id);
         const o = $('order-' + p.id);
+        const priceEl = $('price-' + p.id);
         if (s && pr.stock != null && String(pr.stock) !== '') s.value = pr.stock;
         if (o && pr.order != null && String(pr.order) !== '') o.value = pr.order;
+        if (priceEl && pr.price != null && String(pr.price) !== '') priceEl.value = pr.price;
         if (typeof calcSuggest === 'function') calcSuggest(p.id);
         if (typeof checkOrderAdvice === 'function') checkOrderAdvice(p.id);
       });
@@ -3287,7 +3367,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       document.addEventListener('input', function (e) {
         if (!e.target) return;
         const id = e.target.id || '';
-        if (id.indexOf('stock-') === 0 || id.indexOf('order-') === 0) scheduleSaveDraft();
+        if (id.indexOf('stock-') === 0 || id.indexOf('order-') === 0 || id.indexOf('price-') === 0) scheduleSaveDraft();
       }, true);
       document.addEventListener('change', function (e) {
         if (!e.target) return;
@@ -3387,11 +3467,16 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
                 <label>今次存貨（${isBottleUnit(p.id) ? '支' : '排'}）</label>
                 <input type="number" class="stock-input" id="stock-${p.id}" min="0" step="1" inputmode="numeric" enterkeyhint="next" placeholder="" oninput="calcSuggest('${p.id}')">
               </div>
-              <div class="info-row" style="margin-top:8px;margin-bottom:0;">
-                <span class="label">銷量</span>
-                <span class="sold" id="sold-${p.id}">—</span>
+              <div class="sales-price">
+                <div class="sold-wrap">
+                  <span class="label">銷量</span>
+                  <span class="sold" id="sold-${p.id}">—</span>
+                </div>
+                <div class="price-field">
+                  <label for="price-${p.id}">超市價錢</label>
+                  <input type="number" class="price-inline" id="price-${p.id}" min="0" step="0.1" inputmode="decimal" placeholder="輸入價錢" aria-label="${p.name}超市價錢">
+                </div>
               </div>
-              <input type="hidden" id="price-${p.id}" value="">
             </div>
           `).join('')}
         </div>`;
@@ -4876,7 +4961,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
         });
         const histProds = PRODUCTS.filter(p => idSet[p.id]);
         let hasAny = false;
-        const stocks = [], salesArr = [], orders = [], totals = [], prices = [];
+        const stocks = [], salesArr = [], orders = [], totals = [];
         histProds.forEach(p => {
           const pr = (r.products && r.products[p.id]) || {};
           const stock = pr.stock != null && pr.stock !== '' ? Number(pr.stock) : null;
@@ -4894,7 +4979,6 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
           salesArr.push(sales != null ? sales : '—');
           orders.push(order != null ? order : '—');
           totals.push(total != null ? total : '—');
-          prices.push(pr.price != null ? formatPriceLabel(p.id, pr.price) : '—');
         });
         const histKey = (r.storeId + '_' + r.date).replace(/[^a-zA-Z0-9_\-]/g, '_');
         let table = '';
@@ -5144,7 +5228,8 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
                 order: 0,
                 salesCount: 0,
                 lastDate: r.date,
-                lastPrice: price
+                lastPrice: price,
+                priceSet: {}
               };
             }
             const agg = summary[sid].products[p.id];
@@ -5154,7 +5239,10 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
             }
             agg.order += order || 0;
             agg.lastDate = r.date;
-            if (price != null) agg.lastPrice = price;
+            if (price != null) {
+              agg.lastPrice = price;
+              agg.priceSet[formatPriceLabel(p.id, price)] = true;
+            }
 
             // 銷量發生在「上一段」：歸因用上一段售價（prev 價錢）
             const salesPriceRaw = (prevPr && prevPr.price != null) ? prevPr.price
@@ -5451,11 +5539,12 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
           const ag = s.products[p.id];
           const sales = ag ? Math.round(ag.sales) : 0;
           const order = ag ? Math.round(ag.order) : 0;
+          const priceTxt = ag && ag.priceSet ? Object.keys(ag.priceSet).join(' ') : '';
           totalSales += sales;
           totalOrder += order;
           prodSalesTot[p.id] += sales;
           prodOrderTot[p.id] += order;
-          salesCells.push('<td class="num">' + sales + '</td>');
+          salesCells.push('<td class="num">' + sales + (priceTxt ? '<div class="p-tag">' + escapeXml(priceTxt) + '</div>' : '') + '</td>');
           orderCells.push('<td class="num">' + order + '</td>');
         });
         const momSales = reportStoreSales(momReport.summary, sid);
@@ -5533,12 +5622,15 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
             chain: d.chain,
             orders: {},
             sales: {},
+            prices: {},
             totalOrder: 0,
             totalSales: 0
           };
         }
         const row = dailyMap[key];
         row.orders[oid] = (row.orders[oid] || 0) + (Number(d.order) || 0);
+        if (d.price) row.prices[oid] = d.price;
+        else if (d.salesPrice) row.prices[oid] = d.salesPrice;
         if (d.sales !== '' && d.sales != null) {
           row.sales[oid] = (row.sales[oid] || 0) + (Number(d.sales) || 0);
           row.totalSales += Number(d.sales) || 0;
@@ -5568,8 +5660,9 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
         reportProducts.forEach(function (p) {
           const ord = row.orders[p.id] || 0;
           const sal = row.sales[p.id] || 0;
+          const priceTxt = row.prices[p.id] || '';
           dailyBody += '<td class="num">' + ord + '</td>';
-          dailyBody += '<td class="num">' + sal + '</td>';
+          dailyBody += '<td class="num">' + sal + (priceTxt ? '<div class="p-tag">' + escapeXml(priceTxt) + '</div>' : '') + '</td>';
         });
         dailyBody += '<td class="num total">' + Math.round(row.totalOrder) + '</td>';
         dailyBody += '<td class="num total">' + Math.round(row.totalSales) + '</td>';
@@ -5601,6 +5694,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
   td { border: 1px solid #ddd; padding: 4px 5px; white-space: nowrap; }
   tr:nth-child(even) td { background: #fafafa; }
   td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .p-tag { font-size: 9px; color: #E60012; font-weight: 700; line-height: 1.2; margin-top: 1px; }
   td.store { text-align: left; white-space: nowrap; }
   td.total { font-weight: 700; color: #E21530; }
   tr.grand td { background: #fff3f3 !important; }
@@ -5654,7 +5748,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
   </table>
 
   <h2>每日落貨／銷量明細（支）</h2>
-  <p class="note">按到店日列出。落貨、銷量、合計都是支數（Y5／LT／MU ×5，Y10 ×10）。銷量＝上次總存 − 今次現存，再換算成支。</p>
+  <p class="note">按到店日列出。落貨、銷量、合計都是支數（Y5／LT／MU ×5，Y10 ×10）。銷量下方是該次記錄的超市價錢。銷量＝上次總存 − 今次現存，再換算成支。</p>
   <table>
     <thead>${dailyHead}</thead>
     <tbody>${dailyBody}</tbody>
@@ -7341,6 +7435,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
         if (typeof renderStoreDiscountLogList === 'function') renderStoreDiscountLogList();
       }
       if (page === 'settings') {
+        if (typeof loadScheduleForm === 'function') loadScheduleForm();
         if (typeof refreshRegionSelect === 'function') refreshRegionSelect();
         if (typeof renderStoreManageList === 'function') renderStoreManageList();
         if (typeof updateBackupStatus === 'function') updateBackupStatus();
@@ -7409,7 +7504,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
 
     // Service Worker（正式檔案，滿足 Chrome「安裝應用程式」條件）
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js?v=27').then(function (reg) {
+      navigator.serviceWorker.register('./sw.js?v=30').then(function (reg) {
         // 每次打開檢查更新，唔使清網站資料
         try { reg.update(); } catch (e) {}
         if (reg.waiting) {
