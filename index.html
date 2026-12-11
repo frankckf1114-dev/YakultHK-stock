@@ -3061,15 +3061,14 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
               '<span style="flex-shrink:0;font-variant-numeric:tabular-nums;font-family:ui-monospace,Menlo,Consolas,monospace;">' + priceText + '</span>' +
               '</div>';
           }).filter(Boolean).join('');
+          const btnStyle = 'padding:2px 10px;font-size:0.72rem;line-height:1.5;min-height:0;width:auto;border-radius:6px;';
           html += '<div style="padding:8px 0;border-bottom:1px solid #f0f0f0;">' +
-            '<div style="margin-bottom:4px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
-            '<div style="white-space:nowrap;"><strong>' + chain + '</strong>　' + (e.effectiveDate || '') + (e.endDate ? ' 至 ' + e.endDate : ' 起') + ' ' + tag + '</div>' +
-            '<span style="display:flex;gap:6px;flex-shrink:0;">' +
-            '<button type="button" class="btn btn-secondary" style="padding:4px 8px;font-size:0.75rem;width:auto;" onclick="editScheduleEntry(\'' + chain + '\',\'' + e.effectiveDate + '\')">修改</button>' +
-            '<button type="button" class="btn" style="padding:4px 8px;font-size:0.75rem;width:auto;background:#dc3545;color:#fff;" onclick="deleteScheduleEntry(\'' + chain + '\',\'' + e.effectiveDate + '\')">刪除</button>' +
-            '</span></div>' +
+            '<div style="margin-bottom:4px;white-space:nowrap;"><strong>' + chain + '</strong>　' + (e.effectiveDate || '') + (e.endDate ? ' 至 ' + e.endDate : ' 起') + ' ' + tag + '</div>' +
             (priceLines || '<div style="font-size:0.75rem;color:#999;">（未設價錢）</div>') +
-            '</div>';
+            '<div style="display:flex;gap:6px;justify-content:flex-end;margin-top:4px;">' +
+            '<button type="button" class="btn btn-secondary" style="' + btnStyle + '" onclick="editScheduleEntry(\'' + chain + '\',\'' + e.effectiveDate + '\')">修改</button>' +
+            '<button type="button" class="btn" style="' + btnStyle + 'background:#dc3545;color:#fff;" onclick="deleteScheduleEntry(\'' + chain + '\',\'' + e.effectiveDate + '\')">刪除</button>' +
+            '</div></div>';
         });
       });
       $('scheduleSummary').innerHTML = html;
@@ -7512,7 +7511,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
 
     // Service Worker（正式檔案，滿足 Chrome「安裝應用程式」條件）
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js?v=32').then(function (reg) {
+      navigator.serviceWorker.register('./sw.js?v=33').then(function (reg) {
         // 每次打開檢查更新，唔使清網站資料
         try { reg.update(); } catch (e) {}
         if (reg.waiting) {
