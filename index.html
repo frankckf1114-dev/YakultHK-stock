@@ -911,13 +911,13 @@
           </select>
         </div>
         <div style="display:flex;gap:8px;margin-bottom:8px;">
-          <div style="flex:1;">
+          <div style="flex:1 1 0;min-width:0;">
             <label>開始日期</label>
-            <input type="date" id="scheduleEffectiveDate">
+            <input type="date" id="scheduleEffectiveDate" style="width:100%;min-width:0;">
           </div>
-          <div style="flex:1;">
+          <div style="flex:1 1 0;min-width:0;">
             <label>結束日期（可留空）</label>
-            <input type="date" id="scheduleEndDate">
+            <input type="date" id="scheduleEndDate" style="width:100%;min-width:0;">
           </div>
         </div>
         <div id="schedulePrices"></div>
@@ -2922,6 +2922,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
 
     function loadScheduleForm() {
       if (!$('scheduleChain') || !$('schedulePrices')) return;
+      if (!$('scheduleChain').value) $('scheduleChain').value = '百佳';
       const chain = $('scheduleChain').value;
       if (!chain) {
         if ($('scheduleEffectiveDate')) $('scheduleEffectiveDate').value = '';
@@ -7585,7 +7586,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
 
     // Service Worker（正式檔案，滿足 Chrome「安裝應用程式」條件）
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js?v=39').then(function (reg) {
+      navigator.serviceWorker.register('./sw.js?v=40').then(function (reg) {
         // 每次打開檢查更新，唔使清網站資料
         try { reg.update(); } catch (e) {}
         if (reg.waiting) {
