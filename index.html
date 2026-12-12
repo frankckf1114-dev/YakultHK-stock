@@ -1479,7 +1479,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
         return '<div class="store-manage-row">' +
           '<div class="store-manage-main">' +
             '<strong>' + s.name + '</strong>' +
-            '<span>車期 ' + (days || '—') + (s.displayCapacity > 0 ? ' · 陳列 ' + s.displayCapacity + ' 排' : '') + '</span>' +
+            '<span>車期 ' + (days || '—') + (s.displayCapacity > 0 ? ' · 陳列 ' + s.displayCapacity + ' 支' : '') + '</span>' +
           '</div>' +
           '<div class="store-manage-actions">' +
             '<button type="button" class="btn btn-secondary" onclick="editStoreVisitDays(\'' + s.id + '\')">車期</button>' +
@@ -1602,8 +1602,8 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       panel.classList.remove('hidden');
       panel.innerHTML =
         '<div style="font-weight:600;margin-bottom:8px;">總陳列容量：' + st.name + '</div>' +
-        '<div style="margin-bottom:6px;font-size:0.8rem;color:var(--muted);">所有益力多產品加埋嘅陳列上限（排），產品之間可以互佔位置。留空或 0 = 不設上限（例如快賣店入冷倉）。</div>' +
-        '<label>總陳列容量（排）</label>' +
+        '<div style="margin-bottom:6px;font-size:0.8rem;color:var(--muted);">所有益力多產品加埋嘅陳列上限（支），產品之間可以互佔位置。五支裝／LT／青提味每排 5 支，十支裝每排 10 支。留空或 0 = 不設上限（例如快賣店入冷倉）。</div>' +
+        '<label>總陳列容量（支）</label>' +
         '<input type="number" id="storeCapacityInput" min="0" step="1" inputmode="numeric" placeholder="留空 = 不設上限" value="' + (st.displayCapacity > 0 ? st.displayCapacity : '') + '">' +
         '<div style="display:flex;gap:8px;margin-top:12px;">' +
         '<button type="button" class="btn btn-primary" style="width:auto;flex:1;" onclick="saveStoreCapacity(\'' + storeId + '\')">儲存陳列容量</button>' +
@@ -1623,7 +1623,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       renderStoreManageList();
       if (typeof updateCapacityStatus === 'function') updateCapacityStatus();
       if (typeof queueCloudPush === 'function') queueCloudPush();
-      showToast(val > 0 ? ('已設定「' + st.name + '」總陳列容量 ' + val + ' 排') : ('已取消「' + st.name + '」陳列上限'));
+      showToast(val > 0 ? ('已設定「' + st.name + '」總陳列容量 ' + val + ' 支') : ('已取消「' + st.name + '」陳列上限'));
     }
     function addStoreWithPwd() {
       const chain = ($('newStoreChain') && $('newStoreChain').value) || '';
@@ -3561,7 +3561,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       // 已移除店名搜尋
     }
 
-    // 陳列容量：所有產品存貨+落貨總排數 vs 店舖總陳列容量
+    // 陳列容量：所有產品存貨+落貨總支數 vs 店舖總陳列容量（支）
     function updateCapacityStatus() {
       const box = $('capacityStatus');
       if (!box) return;
@@ -3573,20 +3573,20 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       getStoreProducts(storeId).forEach(p => {
         const stock = parseInt(($('stock-' + p.id) || {}).value, 10) || 0;
         const order = parseInt(($('order-' + p.id) || {}).value, 10) || 0;
-        // 支裝產品（Joie/Y1000）以 5 支約 1 排計入陳列
-        total += isBottleUnit(p.id) ? Math.ceil((stock + order) / 5) : (stock + order);
+        // 換算支數：五支裝/LT/青提味每排5支、十支裝每排10支、Joie/Y1000本身係支
+        total += (stock + order) * bottlesPerRow(p.id);
       });
       box.classList.remove('hidden');
       if (total > cap) {
         box.style.background = '#fff5f5';
         box.style.border = '1px solid #ffc9c9';
         box.style.color = '#c62828';
-        box.textContent = '超出陳列 ' + (total - cap) + ' 排（存貨+落貨共 ' + total + ' 排／容量 ' + cap + ' 排）';
+        box.textContent = '超出陳列 ' + (total - cap) + ' 支（存貨+落貨共 ' + total + ' 支／容量 ' + cap + ' 支）';
       } else {
         box.style.background = '#f1f8e9';
         box.style.border = '1px solid #c5e1a5';
         box.style.color = '#33691e';
-        box.textContent = '陳列仲有 ' + (cap - total) + ' 排位（存貨+落貨共 ' + total + ' 排／容量 ' + cap + ' 排）';
+        box.textContent = '陳列仲有 ' + (cap - total) + ' 支位（存貨+落貨共 ' + total + ' 支／容量 ' + cap + ' 支）';
       }
     }
     function renderProductForms() {
