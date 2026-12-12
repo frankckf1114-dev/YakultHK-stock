@@ -3543,6 +3543,8 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
                 <div class="sold-wrap">
                   <span class="label">銷量</span>
                   <span class="sold" id="sold-${p.id}">—</span>
+                  <span class="label" style="margin-left:14px;">平均每日</span>
+                  <span class="sold" id="daily-${p.id}">—</span>
                 </div>
                 <input type="hidden" id="price-${p.id}">
               </div>
@@ -4436,9 +4438,13 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       if (lastStock !== null && !isNaN(curStock)) {
         lastSoldQty = lastStock - curStock;
         if (soldEl) soldEl.textContent = lastSoldQty >= 0 ? String(lastSoldQty) : (lastSoldQty + ' (異常)');
+        const dailyEl = $('daily-' + prodId);
+        if (dailyEl) dailyEl.textContent = (lastSoldQty >= 0 && lastGap) ? (Math.round(lastSoldQty / lastGap * 10) / 10) : '—';
         if (lastSoldQty < 0) lastSoldQty = 0;
       } else if (soldEl) {
         soldEl.textContent = '—';
+        const dailyEl = $('daily-' + prodId);
+        if (dailyEl) dailyEl.textContent = '—';
       }
       if (typeof updateSoldDiscountMark === 'function' && soldEl) updateSoldDiscountMark(soldEl);
 
