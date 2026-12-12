@@ -951,12 +951,12 @@
           <label>報告月份（詳細報告）</label>
           <input type="month" id="reportMonth" style="width:100%;box-sizing:border-box;padding:12px;font-size:1rem;border:1px solid #ddd;border-radius:10px;">
         </div>
-        <button class="btn btn-primary" style="margin-bottom:10px;" onclick="exportMonthPDF()">匯出詳細報告（PDF）</button>
+        <button class="btn btn-primary" style="margin-bottom:10px;" onclick="exportMonthPDF()">匯出詳細報告</button>
         <div style="margin-bottom:10px;">
           <label>每週銷量（揀第幾週）</label>
           <select id="reportWeekSelect"></select>
         </div>
-        <button class="btn btn-primary" style="margin-bottom:10px;" onclick="exportWeekPDF()">匯出每週銷量（PDF）</button>
+        <button class="btn btn-primary" style="margin-bottom:10px;" onclick="exportWeekPDF()">匯出每週銷量</button>
         <div class="hidden"><div id="weeklyTitle"></div><div id="weeklyReport"></div><select id="weekSelect"></select></div>
         <input type="hidden" id="reportDateFrom">
         <input type="hidden" id="reportDateTo">
@@ -4904,12 +4904,50 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       }
     }
     function selectWeek(v){ weeklyOffset = parseInt(v, 10) || 0; renderWeeklyReport(); }
+
+    function reportToolbarHTML(width, filename){
+      const script = '<scr'+'ipt>'
+        + 'function saveReportJPG(){'
+        + 'var node=document.getElementById("reportContent");if(!node)return;'
+        + 'var W=' + width + ';'
+        + 'var clone=node.cloneNode(true);'
+        + 'clone.style.width=W+"px";clone.style.maxWidth="none";clone.style.overflow="visible";clone.style.margin="0";clone.style.background="#fff";clone.style.padding="16px";clone.style.boxSizing="border-box";'
+        + 'clone.style.position="absolute";clone.style.left="-99999px";clone.style.top="0";'
+        + 'document.body.appendChild(clone);'
+        + 'var wraps=clone.querySelectorAll(".tblwrap");for(var k=0;k<wraps.length;k++){wraps[k].style.overflow="visible";wraps[k].style.maxWidth="none";}'
+        + 'var tbls=clone.querySelectorAll("table");for(var k=0;k<tbls.length;k++){tbls[k].style.maxWidth="none";}'
+        + 'var styles="";for(var i=0;i<document.styleSheets.length;i++){try{var rules=document.styleSheets[i].cssRules;for(var j=0;j<rules.length;j++){styles+=rules[j].cssText+"\\n";}}catch(e){}}'
+        + 'var styleEl=document.createElement("style");styleEl.textContent=styles;clone.insertBefore(styleEl,clone.firstChild);'
+        + 'var need=W;var els=clone.querySelectorAll("table,.kpi,h1");for(var k=0;k<els.length;k++){need=Math.max(need,Math.ceil(els[k].scrollWidth)+32);}'
+        + 'need=Math.max(need,clone.scrollWidth);if(need>W){W=need;clone.style.width=W+"px";}'
+        + 'var H=Math.max(clone.scrollHeight,clone.offsetHeight);clone.style.position="static";'
+        + 'clone.setAttribute("xmlns","http://www.w3.org/1999/xhtml");'
+        + 'var xhtml=new XMLSerializer().serializeToString(clone);'
+        + 'document.body.removeChild(clone);'
+        + 'var svg="<svg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\""+W+"\\" height=\\""+H+"\\"><foreignObject x=\\"0\\" y=\\"0\\" width=\\""+W+"\\" height=\\""+H+"\\">"+xhtml+"</foreignObject></svg>";'
+        + 'var img=new Image();'
+        + 'img.onload=function(){var scale=Math.min(2,16000/H,8000/W);'
+        + 'var c=document.createElement("canvas");c.width=Math.round(W*scale);c.height=Math.round(H*scale);'
+        + 'var ctx=c.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);'
+        + 'c.toBlob(function(b){if(!b){alert("儲存 JPG 失敗，請改用儲存為 PDF");return;}'
+        + 'var a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="' + filename + '";document.body.appendChild(a);a.click();a.remove();'
+        + 'setTimeout(function(){URL.revokeObjectURL(a.href);},4000);},"image/jpeg",0.92);};'
+        + 'img.onerror=function(){alert("儲存 JPG 失敗，請改用儲存為 PDF");};'
+        + 'img.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svg);'
+        + '}'
+        + '</scr'+'ipt>';
+      return '<div class="toolbar"><button onclick="window.print()">儲存為 PDF</button>'
+        + '<button onclick="saveReportJPG()">儲存為 JPG</button>'
+        + '<button onclick="window.print()">列印</button>'
+        + '<button class="secondary" onclick="window.close()">關閉</button></div>' + script;
+    }
     function printWeeklyReport(){
       const title = $('weeklyTitle').textContent;
       const content = $('weeklyReport').innerHTML;
       const w = window.open('', '_blank');
       if(!w){ showToast('請允許彈出視窗'); return; }
-      w.document.write('<html><head><meta charset="utf-8"><title>' + title + '</title><style>*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font-family:sans-serif;color:#222;margin:16px}h1{color:#D9232E;font-size:18pt;margin:0 0 10px}.toolbar{margin-bottom:14px}.toolbar button{background:#D9232E;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-size:14px;margin-right:8px}.toolbar button.secondary{background:#eee;color:#333}@media print{.toolbar{display:none}}@page{size:A4;margin:12mm}</style></head><body><div class="toolbar"><button onclick="window.print()">列印 / 儲存為 PDF</button><button class="secondary" onclick="window.close()">關閉</button></div><h1>' + title + '</h1>' + content + '</body></html>');
+      const fname = title.split('（')[0] + '.jpg';
+      w.document.write('<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' + title + '</title><style>*{-webkit-print-color-adjust:exact;print-color-adjust:exact;box-sizing:border-box}body{font-family:sans-serif;color:#222;margin:16px}h1{color:#D9232E;font-size:18pt;margin:0 0 10px}.toolbar{position:sticky;top:0;background:#fff;padding:10px 0;margin-bottom:14px;display:flex;gap:8px;flex-wrap:wrap;z-index:5}.toolbar button{background:#D9232E;color:#fff;border:none;border-radius:8px;padding:10px 14px;font-size:14px;cursor:pointer}.toolbar button.secondary{background:#eee;color:#333}@media print{.toolbar{display:none}}@page{size:A4;margin:12mm}</style></head><body>' + reportToolbarHTML(560, fname) + '<div id="reportContent"><h1>' + title + '</h1>' + content + '</div></body></html>');
       w.document.close();
 
     }
@@ -4954,8 +4992,10 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       storeList.forEach(function(st){
         grand += st.tb;
         html += '<div style="border:1px solid #eadfd2;border-radius:8px;overflow:hidden;margin-bottom:10px;">';
-        html += '<table style="width:100%;border-collapse:collapse;font-size:0.9rem;">';
-        html += '<tr style="background:var(--primary,#D9232E);color:#fff;"><th style="text-align:left;padding:6px 10px;">' + st.name + '</th><th style="text-align:right;padding:6px 10px;">銷量（排）</th><th style="text-align:right;padding:6px 10px;">日均（排）</th><th style="text-align:right;padding:6px 10px;">支數</th></tr>';
+        html += '<div style="background:var(--primary,#D9232E);color:#fff;font-weight:bold;padding:6px 10px;word-break:break-word;">' + st.name + '</div>';
+        html += '<table style="width:100%;border-collapse:collapse;font-size:0.9rem;table-layout:fixed;">';
+        html += '<colgroup><col style="width:34%"><col style="width:22%"><col style="width:22%"><col style="width:22%"></colgroup>';
+        html += '<tr style="background:#FFF3F3;"><th style="text-align:left;padding:6px 10px;">產品</th><th style="text-align:right;padding:6px 10px;">銷量（排）</th><th style="text-align:right;padding:6px 10px;">日均（排）</th><th style="text-align:right;padding:6px 10px;">支數</th></tr>';
         Object.keys(names).forEach(function(pid){
           if(!(pid in st.tot)) return;
           const v = st.tot[pid];
@@ -5720,12 +5760,12 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       // 摘要表欄位：店舖／集團／到店 → 各產品銷量 → 各產品落貨 → 合計銷量／落貨 → 前月比／前年比
       let sumHead = '<tr><th>店舖</th><th>集團</th><th>到店</th>';
       reportProducts.forEach(p => {
-        sumHead += '<th>' + productShortCode(p.id) + '銷量(支)</th>';
+        sumHead += '<th>' + productShortCode(p.id) + '銷量<br>(支)</th>';
       });
       reportProducts.forEach(p => {
-        sumHead += '<th>' + productShortCode(p.id) + '落貨(支)</th>';
+        sumHead += '<th>' + productShortCode(p.id) + '落貨<br>(支)</th>';
       });
-      sumHead += '<th>合計銷量(支)</th><th>合計落貨(支)</th><th>前月比</th><th>前年比</th></tr>';
+      sumHead += '<th>合計銷量<br>(支)</th><th>合計落貨<br>(支)</th><th>前月比</th><th>前年比</th></tr>';
 
       let sumBody = '';
       let grandSales = 0, grandOrder = 0, grandMom = 0, grandYoy = 0;
@@ -5851,9 +5891,9 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       let dailyHead = '<tr><th>日期</th><th>店舖</th><th>集團</th>';
       reportProducts.forEach(function (p) {
         const c = productShortCode(p.id);
-        dailyHead += '<th>' + c + '落貨(支)</th><th>' + c + '銷量(支)</th>';
+        dailyHead += '<th>' + c + '落貨<br>(支)</th><th>' + c + '銷量<br>(支)</th>';
       });
-      dailyHead += '<th>合計落貨(支)</th><th>合計銷量(支)</th></tr>';
+      dailyHead += '<th>合計落貨<br>(支)</th><th>合計銷量<br>(支)</th></tr>';
       let dailyBody = '';
       dailyRows.forEach(function (row) {
         dailyBody += '<tr>';
@@ -5892,13 +5932,16 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
   .kpi .card .t { font-size: 11px; color: #888; }
   .kpi .card .v { font-size: 18px; font-weight: 700; color: #E60012; margin-top: 2px; }
   .kpi .card .s { font-size: 11px; color: #666; margin-top: 2px; }
-  table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
-  th { background: #E60012; color: #fff; font-weight: 600; padding: 5px 4px; text-align: center; font-size: 10px; white-space: nowrap; }
-  td { border: 1px solid #ddd; padding: 4px 5px; white-space: nowrap; }
+  .tblwrap { overflow-x: auto; margin-bottom: 12px; }
+  .tblwrap table { margin-bottom: 0; }
+  table { width: 100%; min-width: 1040px; border-collapse: collapse; margin-bottom: 12px; table-layout: fixed; }
+  th { background: #E60012; color: #fff; font-weight: 600; padding: 5px 4px; text-align: center; font-size: 10px; line-height: 1.3; white-space: normal; word-break: keep-all; overflow: hidden; }
+  td { border: 1px solid #ddd; padding: 4px 5px; white-space: normal; word-break: break-word; }
   tr:nth-child(even) td { background: #fafafa; }
   td.num { text-align: right; font-variant-numeric: tabular-nums; }
   .p-tag { font-size: 9px; color: #E60012; font-weight: 700; line-height: 1.2; margin-top: 1px; }
-  td.store { text-align: left; white-space: nowrap; }
+  td.store { text-align: left; white-space: nowrap; width: 172px; font-size: 11px; }
+  table.prod { min-width: 0; }
   td.total { font-weight: 700; color: #E21530; }
   tr.grand td { background: #fff3f3 !important; }
   .neg { color: #c62828; }
@@ -5913,16 +5956,17 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
     body { margin: 12px; }
     h1 { font-size: 16px; }
     th, td { padding: 4px; font-size: 10px; }
+    table { min-width: 0; }
+    td.store { width: 150px; white-space: nowrap; }
+    .tblwrap { overflow: visible; }
     .kpi .card { break-inside: avoid; }
     th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   }
 </style>
 </head>
 <body>
-  <div class="toolbar">
-    <button onclick="window.print()">列印 / 儲存為 PDF</button>
-    <button class="secondary" onclick="window.close()">關閉</button>
-  </div>
+  ${reportToolbarHTML(1080, '詳細報告-' + period.slice(0,7) + '.jpg')}
+  <div id="reportContent">
   <h1>益力多存貨 · 詳細銷售報告</h1>
   <div class="meta">
     期間：${escapeXml(period)}　·　產生時間：${escapeXml(genTime)}　·　共 ${storeIds.length} 間店<br>
@@ -5939,27 +5983,30 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
   </div>
 
   <h2>產品合計（支）</h2>
-  <table>
+  <div class="tblwrap"><table class="prod">
     <thead>${prodSumHead}</thead>
     <tbody>${prodSalesRow}${prodOrderRow}</tbody>
-  </table>
+  </table></div>
 
   <h2>店舖銷售摘要（支）</h2>
-  <table>
+  <div class="tblwrap"><table>
+    <colgroup><col style="width:172px"><col style="width:46px"><col style="width:44px">${reportProducts.map(function(){return '<col style="width:64px">';}).join('')}${reportProducts.map(function(){return '<col style="width:64px">';}).join('')}<col style="width:72px"><col style="width:72px"><col style="width:56px"><col style="width:56px"></colgroup>
     <thead>${sumHead}</thead>
     <tbody>${sumBody}</tbody>
-  </table>
+  </table></div>
 
   <h2>每日落貨／銷量明細（支）</h2>
   <p class="note">按到店日列出。落貨、銷量、合計都是支數（Y5／LT／MU ×5，Y10 ×10）。銷量下方是該次記錄的超市價錢。銷量＝上次總存 − 今次現存，再換算成支。</p>
-  <table>
+  <div class="tblwrap"><table>
+    <colgroup><col style="width:82px"><col style="width:172px"><col style="width:46px">${reportProducts.map(function(){return '<col style="width:68px"><col style="width:68px">';}).join('')}<col style="width:72px"><col style="width:72px"></colgroup>
     <thead>${dailyHead}</thead>
     <tbody>${dailyBody}</tbody>
-  </table>
+  </table></div>
 
   <p class="note">單位：支。Y5、LT、MU 一排＝5 支；Y10 一排＝10 支。不含 Joie、Y1000。</p>
   <p class="note">${escapeXml(cmpNote)}</p>
   <p class="note">本報告由「存貨管理」App 自動產生，僅供內部參考。</p>
+  </div>
 </body>
 </html>`;
 
@@ -5971,7 +6018,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       w.document.open();
       w.document.write(html);
       w.document.close();
-      showToast('已開啟詳細報告，請按「列印 / 儲存為 PDF」');
+      showToast('已開啟詳細報告');
     }
 
 
