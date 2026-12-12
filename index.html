@@ -870,6 +870,14 @@
     <!-- 歷史記錄頁 -->
     <div id="page-history" class="hidden">
       <div class="card">
+        <div class="card-title" id="weeklyTitle">每週銷量</div>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;">
+          <select id="weekSelect" style="flex:1;" onchange="selectWeek(this.value)"></select>
+          <button class="btn btn-primary" style="width:auto;padding:6px 14px;" onclick="printWeeklyReport()">出 PDF 報告</button>
+        </div>
+        <div id="weeklyReport"></div>
+      </div>
+      <div class="card">
         <div class="card-title">歷史記錄</div>
         <div style="display:grid;gap:10px;">
           <div>
@@ -948,14 +956,17 @@
           </select>
         </div>
         <div style="margin-bottom:10px;">
-          <label>報告日期由</label>
-          <input type="date" id="reportDateFrom">
+          <label>報告月份（詳細報告）</label>
+          <input type="month" id="reportMonth">
         </div>
+        <button class="btn btn-primary" style="margin-bottom:10px;" onclick="exportMonthPDF()">匯出詳細報告（PDF）</button>
         <div style="margin-bottom:10px;">
-          <label>報告日期至</label>
-          <input type="date" id="reportDateTo">
+          <label>每週銷量（揀第幾週）</label>
+          <select id="reportWeekSelect"></select>
         </div>
-        <button class="btn btn-primary" style="margin-bottom:10px;" onclick="exportBossPDF()">匯出詳細報告（PDF）</button>
+        <button class="btn btn-primary" style="margin-bottom:10px;" onclick="exportWeekPDF()">匯出每週銷量（PDF）</button>
+        <input type="hidden" id="reportDateFrom">
+        <input type="hidden" id="reportDateTo">
         <div id="backupStatus" style="font-size:0.85rem;margin-bottom:10px;padding:8px 10px;border-radius:8px;background:#f5f5f5;color:var(--muted);"></div>
         <button class="btn btn-secondary" style="margin-bottom:10px;" onclick="exportJSON()">匯出 JSON 備份</button>
         <button class="btn btn-secondary" style="margin-bottom:10px;" onclick="importJSON()">匯入 JSON 備份</button>
@@ -4877,6 +4888,92 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
     let editingOriginal = null; // { storeId, date } or null
 
 
+
+    let weeklyOffset = 0;
+    function isoWeek(d){
+      const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+      const dayNum = (date.getUTCDay() + 6) % 7;
+      date.setUTCDate(date.getUTCDate() - dayNum + 3);
+      const firstThursday = new Date(Date.UTC(date.getUTCFullYear(), 0, 4));
+      const fday = (firstThursday.getUTCDay() + 6) % 7;
+      firstThursday.setUTCDate(firstThursday.getUTCDate() - fday + 3);
+      return 1 + Math.round((date - firstThursday) / (7 * 86400000));
+    }
+    function shiftWeek(n){ weeklyOffset += n; renderWeeklyReport(); }
+    function fillWeekSelect(){
+      const sel = $('weekSelect'); if(!sel || sel.options.length) return;
+      for(let i = 0; i > -12; i--){
+        const end = new Date(); end.setDate(end.getDate() + i * 7);
+        const opt = document.createElement('option');
+        opt.value = i;
+        opt.textContent = '第' + isoWeek(end) + '週';
+        sel.appendChild(opt);
+      }
+    }
+    function selectWeek(v){ weeklyOffset = parseInt(v, 10) || 0; renderWeeklyReport(); }
+    function printWeeklyReport(){
+      const title = $('weeklyTitle').textContent;
+      const content = $('weeklyReport').innerHTML;
+      const w = window.open('', '_blank');
+      if(!w){ showToast('請允許彈出視窗'); return; }
+      w.document.write('<html><head><meta charset="utf-8"><title>' + title + '</title><style>body{font-family:sans-serif;color:#222;margin:24px}h1{color:#D9232E;font-size:20pt}</style></head><body><h1>' + title + '</h1>' + content + '</body></html>');
+      w.document.close();
+      setTimeout(function(){ w.print(); }, 300);
+    }
+
+    function renderWeeklyReport(){
+      const el = $('weeklyReport'); if(!el) return;
+      const end = new Date(); end.setDate(end.getDate() + weeklyOffset * 7);
+      const start = new Date(end); start.setDate(start.getDate() - 7);
+      const fmt = function(d){ return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
+      $('weeklyTitle').textContent = '第' + isoWeek(end) + '週銷量（' + fmt(start) + ' 至 ' + fmt(end) + '）';
+      const names = {'5pack':'五支裝','10pack':'十支裝','lt':'LT','grape':'青提味'};
+      const bottles = {'5pack':5,'10pack':10,'lt':5,'grape':5};
+      const recs = (loadData() || []).slice().sort(function(a,b){ return a.storeId === b.storeId ? (a.date < b.date ? -1 : 1) : (a.storeId < b.storeId ? -1 : 1); });
+      const byStore = {};
+      recs.forEach(function(r){ (byStore[r.storeId] = byStore[r.storeId] || []).push(r); });
+      let grand = 0; let html = '';
+      const storeList = [];
+      Object.keys(byStore).forEach(function(sid){
+        const rs = byStore[sid];
+        if(rs.length < 10) return;
+        const tot = {}; let daysTot = 0;
+        for(let i = 1; i < rs.length; i++){
+          const a = rs[i-1], b = rs[i];
+          if(!(b.date > fmt(start) && b.date <= fmt(end))) continue;
+          const days = Math.round((new Date(b.date) - new Date(a.date)) / 86400000);
+          if(days <= 0) continue;
+          daysTot += days;
+          Object.keys(names).forEach(function(pid){
+            const av = a.products && a.products[pid], bv = b.products && b.products[pid];
+            if(av && bv && av.stock != null && bv.stock != null){
+              const sold = (av.stock || 0) + (av.order || 0) - bv.stock;
+              if(sold >= 0) tot[pid] = (tot[pid] || 0) + sold;
+            }
+          });
+        }
+        if(daysTot && Object.keys(tot).length){
+          let tb = 0; Object.keys(tot).forEach(function(pid){ tb += tot[pid] * bottles[pid]; });
+          storeList.push({name: rs[rs.length-1].storeName || sid, tot: tot, days: daysTot, tb: tb});
+        }
+      });
+      storeList.sort(function(x,y){ return y.tb - x.tb; });
+      storeList.forEach(function(st){
+        grand += st.tb;
+        html += '<div style="border:1px solid #eadfd2;border-radius:8px;overflow:hidden;margin-bottom:10px;">';
+        html += '<table style="width:100%;border-collapse:collapse;font-size:0.9rem;">';
+        html += '<tr style="background:var(--primary,#D9232E);color:#fff;"><th style="text-align:left;padding:6px 10px;">' + st.name + '</th><th style="text-align:right;padding:6px 10px;">銷量（排）</th><th style="text-align:right;padding:6px 10px;">日均（排）</th><th style="text-align:right;padding:6px 10px;">支數</th></tr>';
+        Object.keys(names).forEach(function(pid){
+          if(!(pid in st.tot)) return;
+          const v = st.tot[pid];
+          html += '<tr><td style="padding:5px 10px;">' + names[pid] + '</td><td style="text-align:right;padding:5px 10px;">' + v + '</td><td style="text-align:right;padding:5px 10px;">' + Math.round(v / st.days) + '</td><td style="text-align:right;padding:5px 10px;">' + (v * bottles[pid]).toLocaleString() + '</td></tr>';
+        });
+        html += '<tr style="background:#FFF8EE;font-weight:bold;"><td style="padding:5px 10px;">合計</td><td></td><td></td><td style="text-align:right;padding:5px 10px;">' + st.tb.toLocaleString() + ' 支</td></tr>';
+        html += '</table></div>';
+      });
+      html += '<div style="color:var(--primary,#D9232E);font-weight:bold;">全部店舖合計：' + grand.toLocaleString() + ' 支</div>';
+      el.innerHTML = storeList.length ? html : '呢一週冇足夠記錄。';
+    }
     function saveRecord() {
       const storeId = $('storeSelect').value;
       const date = $('recordDate').value;
@@ -5545,6 +5642,32 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       showToast('報告已下載（CSV，Excel 直接開，無亂碼）');
     }
 
+
+    function fillReportWeekSelect(){
+      const sel = $('reportWeekSelect'); if(!sel || sel.options.length) return;
+      for(let i = 0; i > -12; i--){
+        const end = new Date(); end.setDate(end.getDate() + i * 7);
+        const opt = document.createElement('option');
+        opt.value = i; opt.textContent = '第' + isoWeek(end) + '週';
+        sel.appendChild(opt);
+      }
+      const m = $('reportMonth');
+      if(m && !m.value){ const now = new Date(); m.value = now.getFullYear() + '-' + String(now.getMonth()+1).padStart(2,'0'); }
+    }
+    function exportMonthPDF(){
+      const m = $('reportMonth').value;
+      if(!m){ showToast('請選擇月份'); return; }
+      const parts = m.split('-'); const y = parseInt(parts[0],10), mo = parseInt(parts[1],10);
+      const last = new Date(y, mo, 0).getDate();
+      $('reportDateFrom').value = m + '-01';
+      $('reportDateTo').value = m + '-' + String(last).padStart(2,'0');
+      exportBossPDF();
+    }
+    function exportWeekPDF(){
+      weeklyOffset = parseInt($('reportWeekSelect').value, 10) || 0;
+      fillWeekSelect(); renderWeeklyReport();
+      printWeeklyReport();
+    }
     function exportBossPDF() {
       const all = loadData();
       if (!all.length) {
@@ -7492,6 +7615,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
 
     // ========== 頁面切換 ==========
     function showPage(page) {
+      if (arguments[0] === 'history') { fillWeekSelect(); renderWeeklyReport(); } if (arguments[0] === 'settings') fillReportWeekSelect();
       ['today', 'history', 'prices', 'tools', 'route', 'settings'].forEach(p => {
         const pg = $('page-' + p);
         const nv = $('nav-' + p);
