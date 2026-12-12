@@ -1,13 +1,9 @@
-// stock-v56：導航不攔截，避免安裝後卡在啟動畫面
-const CACHE = 'stock-v56';
+// stock-v57：導航不攔截，避免安裝後卡在啟動畫面
+const CACHE = 'stock-v57';
 const ASSETS = [
   './',
   './index.html',
-  './manifest.json',
-  './icon-192.png',
-  './icon-512.png',
-  './icon-180.png',
-  './yakult_logo.png'
+  './manifest.json'
 ];
 
 self.addEventListener('install', (event) => {
