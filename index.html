@@ -4893,12 +4893,12 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       const out=$('aiResult');
       if(!key){out.textContent='請先去「設定」頁填 OpenRouter AI 密鑰。';return;}
       const storeId=$('storeSelect').value; const date=$('recordDate').value||todayStr();
-      const store=(state.stores||[]).find(function(x){return x.id===storeId;});
+      const store=(loadStoresList()||[]).find(function(x){return x.id===storeId;});
       if(!store){out.textContent='請先選擇店舖。';return;}
-      const recs=(state.records||[]).filter(function(r){return r.storeId===storeId;}).sort(function(a,b){return a.date<b.date?-1:1;}).slice(-14);
+      const recs=(loadData()||[]).filter(function(r){return r.storeId===storeId;}).sort(function(a,b){return a.date<b.date?-1:1;}).slice(-14);
       const cur={}; (store.productIds||[]).forEach(function(pid){const st=$('stock-'+pid),od=$('order-'+pid);cur[pid]={stock:st?st.value:'',order:od?od.value:''};});
       const chain=getStoreChain(storeId);
-      const sched=chain&&state.schedule?state.schedule[chain]:null;
+      const sched=chain?loadScheduleData()[chain]:null;
       const prompt='你係香港益力多車隊送貨嘅銷售分析助手。用書面廣東話，簡潔。根據以下數據分析銷量並建議今次落貨數（單位：排，十支裝1條=5排，其餘1條=10排，建議以條為單位）。銷量=上次存貨+上次落貨-今次存貨。考慮：同價錢期間銷量、價錢期一般星期五至下星期四、之後轉回正價銷量會跌、店舖車期（visitDays 0=星期日）、現有存貨。逐款產品俾：平均每日銷量、建議落貨（條）、一句理由。數據不足要講明。\n店舖：'+JSON.stringify({name:store.name,visitDays:store.visitDays,products:store.productIds})+'\n今日：'+date+'\n今次輸入存貨/落貨：'+JSON.stringify(cur)+'\n集團價錢期：'+JSON.stringify(sched)+'\n最近記錄（日期,產品存貨/落貨/價錢）：'+JSON.stringify(recs.map(function(r){return {date:r.date,items:r.items};}));
       out.textContent='AI 分析中…';
       const models=['google/gemma-4-31b-it:free','nvidia/nemotron-3-ultra-550b-a55b:free','google/gemma-4-26b-a4b-it:free'];
