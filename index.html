@@ -848,7 +848,6 @@
             <span>產品記錄</span>
             <span id="lastVisitInfo" style="font-size:0.8rem; color:var(--muted); font-weight:400;"></span>
           </div>
-          <div id="capacityStatus" class="hidden" style="margin:4px 0 10px;padding:10px 12px;border-radius:12px;font-size:0.92rem;font-weight:600;"></div>
           <div id="productsList"></div>
           <div class="save-bar">
             <button class="btn btn-secondary" onclick="clearForm()">清除</button>
@@ -1621,7 +1620,6 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       saveStoresList();
       cancelStoreProductEdit();
       renderStoreManageList();
-      if (typeof updateCapacityStatus === 'function') updateCapacityStatus();
       if (typeof queueCloudPush === 'function') queueCloudPush();
       showToast(val > 0 ? ('已設定「' + st.name + '」總陳列容量 ' + val + ' 支') : ('已取消「' + st.name + '」陳列上限'));
     }
@@ -3561,35 +3559,6 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       // 已移除店名搜尋
     }
 
-    // 陳列容量：所有產品存貨+落貨總支數 vs 店舖總陳列容量（支）
-    function updateCapacityStatus() {
-      const box = $('capacityStatus');
-      if (!box) return;
-      const storeId = ($('storeSelect') && $('storeSelect').value) || '';
-      const st = storeId ? STORES.find(s => s.id === storeId) : null;
-      const cap = st && st.displayCapacity > 0 ? st.displayCapacity : 0;
-      if (!cap) { box.classList.add('hidden'); box.textContent = ''; return; }
-      let total = 0;
-      getStoreProducts(storeId).forEach(p => {
-        const stock = parseInt(($('stock-' + p.id) || {}).value, 10) || 0;
-        const order = parseInt(($('order-' + p.id) || {}).value, 10) || 0;
-        // 換算支數：五支裝/LT/青提味每排5支、十支裝每排10支、Joie/Y1000本身係支
-        total += (stock + order) * bottlesPerRow(p.id);
-      });
-      box.classList.remove('hidden');
-      if (total > cap) {
-        // 入數期間唔警告騷擾：中性顯示數字，超出警告留待最後撳儲存嗰步先彈確認框
-        box.style.background = '#f5f5f5';
-        box.style.border = '1px solid #e0e0e0';
-        box.style.color = 'var(--muted)';
-        box.textContent = '陳列共 ' + total + ' 支／容量 ' + cap + ' 支';
-      } else {
-        box.style.background = '#f1f8e9';
-        box.style.border = '1px solid #c5e1a5';
-        box.style.color = '#33691e';
-        box.textContent = '陳列仲有 ' + (cap - total) + ' 支位（存貨+落貨共 ' + total + ' 支／容量 ' + cap + ' 支）';
-      }
-    }
     function renderProductForms() {
       const list = $('productsList');
       if (!list) return;
@@ -3598,7 +3567,6 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       const prods = storeId ? getStoreProducts(storeId) : PRODUCTS.filter(p => CORE_PRODUCT_IDS.indexOf(p.id) >= 0);
       if (!prods.length) {
         list.innerHTML = '<div class="card" style="padding:12px;color:var(--muted);">此店尚未設定可售產品，請到「設定 → 店舖管理 → 產品」勾選。</div>';
-        updateCapacityStatus();
         return;
       }
       const stockBlock = `
@@ -3614,7 +3582,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
               </div>
               <div>
                 <label>今次存貨（${isBottleUnit(p.id) ? '支' : '排'}）</label>
-                <input type="number" class="stock-input" id="stock-${p.id}" min="0" step="1" inputmode="numeric" enterkeyhint="next" placeholder="" oninput="calcSuggest('${p.id}');updateCapacityStatus()">
+                <input type="number" class="stock-input" id="stock-${p.id}" min="0" step="1" inputmode="numeric" enterkeyhint="next" placeholder="" oninput="calcSuggest('${p.id}')">
               </div>
               <div class="sales-price">
                 <div class="sold-wrap">
@@ -3637,13 +3605,12 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
             <div class="product-card" data-pid="${p.id}" id="prod-order-${p.id}">
               <div class="product-name">${p.name}</div>
               <label>實際落貨（${isBottleUnit(p.id) ? '支' : '排'}）</label>
-              <input type="number" class="stock-input" id="order-${p.id}" min="0" step="1" inputmode="numeric" placeholder="" oninput="checkOrderAdvice('${p.id}');updateCapacityStatus()">
+              <input type="number" class="stock-input" id="order-${p.id}" min="0" step="1" inputmode="numeric" placeholder="" oninput="checkOrderAdvice('${p.id}')">
             </div>
           `).join('')}
         </div>`;
       list.innerHTML = stockBlock + orderBlock;
       setupEnterNavigation();
-      updateCapacityStatus();
     }
 
     // Enter：先走完所有「今次存貨」，再走「落貨」；最後一欄 → 儲存
@@ -3764,7 +3731,6 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       checkStaleStockForStore(storeId, date);
       checkDiscountSalesNotice(storeId, date);
       prods.forEach(p => { calcSuggest(p.id); });
-      updateCapacityStatus();
       // 選店後自動聚焦第一個「今次存貨」，方便立即點貨
       setTimeout(function () {
         const first = prods.length ? $('stock-' + prods[0].id) : null;
