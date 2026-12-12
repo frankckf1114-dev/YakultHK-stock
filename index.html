@@ -5090,7 +5090,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
           totalBottles += ((pr.stock || 0) + (pr.order || 0)) * bottlesPerRow(p.id);
         });
         if (totalBottles > cap) {
-          if (!confirm('超出總陳列數量，需存倉' + (totalBottles - cap) + '支，確定儲存？')) return;
+          if (!confirm('超出總陳列數量，需存倉約' + Math.max(1, Math.round((totalBottles - cap) / 50)) + '條，確定儲存？')) return;
         }
       }
 
