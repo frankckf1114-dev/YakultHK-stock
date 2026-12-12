@@ -3034,6 +3034,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       all.forEach(r => {
         if (getStoreChain(r.storeId) !== chain) return;
         if (r.date < effectiveDate) return;
+        if (r.date < todayStr()) return; // 唔改過去記錄價錢
         if (endDate && r.date >= endDate) return;
         if (periodEnd && r.date > periodEnd) return;
         if (!r.products) r.products = {};
@@ -5296,7 +5297,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
             }
             const orderRows = pr.order != null ? Number(pr.order) : 0;
             const stockRows = pr.stock != null ? Number(pr.stock) : null;
-            const price = pr.price != null ? pr.price : null;
+            const price = (r.date >= '2026-12-12' && pr.price != null) ? pr.price : null; // 價錢由2026-12-12起先記錄，之前唔顯示
             const shortName = productShortCode(p.id);
             // 全部轉成「支」顯示
             const sales = salesRows != null ? toBottles(p.id, salesRows) : null;
@@ -5328,7 +5329,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
             }
 
             // 銷量發生在「上一段」：歸因用上一段售價（prev 價錢）
-            const salesPriceRaw = (prevPr && prevPr.price != null) ? prevPr.price
+            const salesPriceRaw = (prev && prev.date >= '2026-12-12' && prevPr && prevPr.price != null) ? prevPr.price
               : (price != null ? price : null);
             details.push({
               date: r.date,
@@ -7589,7 +7590,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
 
     // Service Worker（正式檔案，滿足 Chrome「安裝應用程式」條件）
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js?v=36').then(function (reg) {
+      navigator.serviceWorker.register('./sw.js?v=37').then(function (reg) {
         // 每次打開檢查更新，唔使清網站資料
         try { reg.update(); } catch (e) {}
         if (reg.waiting) {
