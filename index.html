@@ -4918,16 +4918,14 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       const sched=chain?loadScheduleData()[chain]:null;
       const prompt='你係香港益力多車隊送貨助手。用書面廣東話，格式要簡單，唔好用表格，唔好用**符號，唔好長篇大論。\n店舖：'+store.name+'，車期星期'+JSON.stringify(store.visitDays)+'（0=星期日，1=星期一，如此類推），今日'+date+'。\n集團價錢期：'+JSON.stringify(sched)+'（一般星期五至下星期四，之後轉回正價銷量會跌）。\n數據（單位排）：\n'+lines.join('\n')+'\n請逐款產品用一行回覆，格式：產品名：平均每日約X排，建議落貨Y條。理由一句。\n考慮同價錢期間銷量、下次車期距離、轉正價後銷量下跌、現有存貨。建議落貨以條計，唔好俾小數。最後用一句總結。';
       out.textContent='AI 分析中…';
-      const models=['google/gemma-4-31b-it:free','nvidia/nemotron-3-ultra-550b-a55b:free','google/gemma-4-26b-a4b-it:free'];
-      for(const model of models){
-        try{
-          const res=await fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:model,messages:[{role:'user',content:prompt}]})});
-          const data=await res.json();
-          const txt=data&&data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content;
-          if(txt){out.textContent=txt.replace(/\*\*/g,'');return;}
-        }catch(e){}
-      }
-      out.textContent='AI 分析失敗，可能免費額度用完或網絡問題，稍後再試。';
+      const models=['nvidia/nemotron-3.5-lightning:free','liquid/lfm-3-1.7b:free','google/gemma-4-26b-a4b-it:free'];
+      const calls=models.map(function(model){
+        return fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:model,max_tokens:400,messages:[{role:'user',content:prompt}]})})
+          .then(function(r){return r.json();})
+          .then(function(data){const t=data&&data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content;if(!t)throw new Error('empty');return t;});
+      });
+      try{const txt=await Promise.any(calls);out.textContent=txt.replace(/\*\*/g,'');}
+      catch(e){out.textContent='AI 分析失敗，可能免費額度用完或網絡問題，稍後再試。';}
     }
     function saveRecord() {
       const storeId = $('storeSelect').value;
