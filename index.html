@@ -9,7 +9,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="存貨管理">
-  <meta name="theme-color" content="#E60012">
+  <meta name="theme-color" content="#FFFFFF">
   <link rel="apple-touch-icon" href="./icon-180.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
   <title>存貨管理</title>
@@ -27,7 +27,7 @@
       --ink: #1A1A1C;
       --muted: #6E6E76;
       --subtle: #9A9AA3;
-      --bg: #F2F3F5;
+      --bg: #FFF9F5;
       --card: #FFFFFF;
       --elevated: #FFFFFF;
       --border: rgba(26,26,28,0.08);
@@ -765,6 +765,20 @@
         animation: none !important;
       }
     }
+
+    /* v5.0 日本益力多風格：大量留白、紅色點綴、圓角柔和陰影 */
+    header { box-shadow: 0 1px 0 rgba(26,26,28,0.06); }
+    .card { border-radius: 18px; border-color: transparent; box-shadow: 0 2px 12px rgba(120,60,40,0.06); }
+    .product-card { border-radius: 16px; border-color: transparent; box-shadow: 0 1px 8px rgba(120,60,40,0.05); border-left: 4px solid #E60012; }
+    .product-card[data-pid="10pack"] { border-left-color: #9E0010; }
+    .product-card[data-pid="lt"] { border-left-color: #0097A7; }
+    .product-card[data-pid="grape"] { border-left-color: #43A047; }
+    .product-card[data-pid="joie"] { border-left-color: #FB8C00; }
+    .product-card[data-pid="y1000"] { border-left-color: #5E35B1; }
+    input.stock-input { font-size: 1.3rem !important; padding: 9px 12px !important; border-radius: 12px; }
+    .sold, .info-row .value { font-variant-numeric: tabular-nums; }
+    .footer-nav { backdrop-filter: blur(12px); background: rgba(255,255,255,0.92); }
+    .btn-primary { border-radius: 999px; }
   </style>
 
 </head>
@@ -1066,7 +1080,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
             <text x="32" y="38" text-anchor="middle" font-size="10" font-weight="700" fill="#E21530" font-family="Arial,sans-serif">Y</text>
           </svg>
           <div>
-            <div style="font-weight:700; color:var(--primary);">存貨管理 v4.0</div>
+            <div style="font-weight:700; color:var(--primary);">存貨管理 v5.0</div>
             <div style="font-size:0.82rem; color:var(--muted); line-height:1.45;">每日超市落貨</div>
           </div>
         </div>
@@ -3524,7 +3538,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
           <div class="section-title"><span class="step-num">1</span>點存貨</div>
           <p class="hint">到店先記現有存貨，Enter 跳至下一產品。</p>
           ${prods.map(p => `
-            <div class="product-card" id="prod-stock-${p.id}">
+            <div class="product-card" data-pid="${p.id}" id="prod-stock-${p.id}">
               <div class="product-name">${p.name}</div>
               <div class="info-row">
                 <span class="label">上次存貨</span>
@@ -3554,7 +3568,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
           <div class="section-title"><span class="step-num">2</span>落貨</div>
           <p class="hint">填完存貨後輸入落貨，最後一欄 Enter 即儲存。</p>
           ${prods.map(p => `
-            <div class="product-card" id="prod-order-${p.id}">
+            <div class="product-card" data-pid="${p.id}" id="prod-order-${p.id}">
               <div class="product-name">${p.name}</div>
               <label>實際落貨（${isBottleUnit(p.id) ? '支' : '排'}）</label>
               <input type="number" class="stock-input" id="order-${p.id}" min="0" step="1" inputmode="numeric" placeholder="">
@@ -7575,7 +7589,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
 
     // Service Worker（正式檔案，滿足 Chrome「安裝應用程式」條件）
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js?v=35').then(function (reg) {
+      navigator.serviceWorker.register('./sw.js?v=36').then(function (reg) {
         // 每次打開檢查更新，唔使清網站資料
         try { reg.update(); } catch (e) {}
         if (reg.waiting) {
