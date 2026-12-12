@@ -1045,10 +1045,6 @@
           <label>我的顯示名稱（選填）</label>
           <input type="text" id="syncUserName" placeholder="例如：阿明" autocomplete="off">
         </div>
-        <div style="margin-bottom:8px;">
-          <label>OpenRouter AI 密鑰（只存本機，唔同步）</label>
-          <input type="password" id="orKey" placeholder="sk-or-..." autocomplete="off" onchange="localStorage.setItem('orKey',this.value.trim());showToast('AI 密鑰已儲存本機')">
-        </div>
         <div class="btn-group" style="margin-bottom:8px;">
           <button class="btn btn-primary" onclick="saveSyncSettings()">儲存同步設定</button>
           <button class="btn btn-success" onclick="syncNow(true)">立即同步</button>
@@ -3354,7 +3350,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       refreshStoreDropdowns();
       renderStoreManageList();
 
-      $('recordDate').value = todayStr(); if($('orKey')) $('orKey').value=localStorage.getItem('orKey')||'';
+      $('recordDate').value = todayStr();
       renderExpiryInputs();
       loadSyncForm();
       if (getSyncSettings().enabled && isSyncConfigured()) { syncNow(false); startSyncPolling(); }
@@ -3568,18 +3564,11 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
         <div class="form-section">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
             <div class="section-title"><span class="step-num">2</span>落貨</div>
-            <button class="btn" style="width:auto;padding:4px 10px;font-size:0.8rem;border-radius:999px;" onclick="aiAnalyze()">AI 分析</button>
           </div>
-          <div id="aiResult" style="white-space:pre-wrap;font-size:0.9rem;line-height:1.6;margin:8px 0;"></div>
           <p class="hint">填完存貨後輸入落貨，最後一欄 Enter 即儲存。</p>
           ${prods.map(p => `
             <div class="product-card" data-pid="${p.id}" id="prod-order-${p.id}">
               <div class="product-name">${p.name}</div>
-              <div class="info-row">
-                <span class="label">建議落貨</span>
-                <span class="value" id="suggest-${p.id}">—</span>
-              </div>
-              <div class="daily-note" id="orderAdvice-${p.id}" style="color:var(--muted);font-size:0.85rem;"></div>
               <label>實際落貨（${isBottleUnit(p.id) ? '支' : '排'}）</label>
               <input type="number" class="stock-input" id="order-${p.id}" min="0" step="1" inputmode="numeric" placeholder="" oninput="checkOrderAdvice('${p.id}')">
             </div>
@@ -4888,45 +4877,6 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
     let editingOriginal = null; // { storeId, date } or null
 
 
-    async function aiAnalyze(){
-      const key=(localStorage.getItem('orKey')||'').trim();
-      const out=$('aiResult');
-      if(!key){out.textContent='請先去「設定」頁填 OpenRouter AI 密鑰。';return;}
-      const storeId=$('storeSelect').value; const date=$('recordDate').value||todayStr();
-      const store=(loadStoresList()||[]).find(function(x){return x.id===storeId;});
-      if(!store){out.textContent='請先選擇店舖。';return;}
-      const recs=(loadData()||[]).filter(function(r){return r.storeId===storeId;}).sort(function(a,b){return a.date<b.date?-1:1;}).slice(-14);
-      const names={'5pack':'五支裝','10pack':'十支裝','lt':'LT','grape':'青提味'};
-      const strip={'5pack':10,'10pack':5,'lt':10,'grape':10};
-      let lines=[];
-      (store.productIds||[]).forEach(function(pid){
-        if(!names[pid])return;
-        let seg=[];
-        for(let i=1;i<recs.length;i++){
-          const prev=recs[i-1].products&&recs[i-1].products[pid];
-          const cur=recs[i].products&&recs[i].products[pid];
-          if(!prev||!cur||prev.stock==null||cur.stock==null)continue;
-          const days=Math.round((new Date(recs[i].date)-new Date(recs[i-1].date))/86400000);
-          if(days<=0)continue;
-          const sold=(prev.stock||0)+(prev.order||0)-cur.stock;
-          seg.push(recs[i-1].date+'至'+recs[i].date+'('+days+'日)價錢$'+(prev.price!=null?prev.price:'?')+'銷量'+sold+'排平均每日'+(sold/days).toFixed(1)+'排');
-        }
-        const stEl=$('stock-'+pid);
-        lines.push(names[pid]+'（'+strip[pid]+'排=1條）今次存貨'+(stEl&&stEl.value!==''?stEl.value:'未填')+'排。歷史：'+(seg.length?seg.slice(-6).join('；'):'無'));
-      });
-      const chain=getStoreChain(storeId);
-      const sched=chain?loadScheduleData()[chain]:null;
-      const prompt='你係香港益力多車隊送貨助手。用書面廣東話，格式要簡單，唔好用表格，唔好用**符號，唔好長篇大論。\n店舖：'+store.name+'，車期星期'+JSON.stringify(store.visitDays)+'（0=星期日，1=星期一，如此類推），今日'+date+'。\n集團價錢期：'+JSON.stringify(sched)+'（一般星期五至下星期四，之後轉回正價銷量會跌）。\n數據（單位排）：\n'+lines.join('\n')+'\n請逐款產品用一行回覆，格式：產品名：平均每日約X排，建議落貨Y條。理由一句。\n考慮同價錢期間銷量、下次車期距離、轉正價後銷量下跌、現有存貨。建議落貨以條計，唔好俾小數。最後用一句總結。';
-      out.textContent='AI 分析中…';
-      const models=['nvidia/nemotron-3.5-lightning:free','liquid/lfm-3-1.7b:free','google/gemma-4-26b-a4b-it:free'];
-      const calls=models.map(function(model){
-        return fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:model,max_tokens:400,messages:[{role:'user',content:prompt}]})})
-          .then(function(r){return r.json();})
-          .then(function(data){const t=data&&data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content;if(!t)throw new Error('empty');return t;});
-      });
-      try{const txt=await Promise.any(calls);out.textContent=txt.replace(/\*\*/g,'');}
-      catch(e){out.textContent='AI 分析失敗，可能免費額度用完或網絡問題，稍後再試。';}
-    }
     function saveRecord() {
       const storeId = $('storeSelect').value;
       const date = $('recordDate').value;
