@@ -3554,12 +3554,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
                   <span class="label">銷量</span>
                   <span class="sold" id="sold-${p.id}">—</span>
                 </div>
-                <div class="price-field">
-                  <span class="label" style="color:var(--muted);font-size:0.85rem;">超市價錢</span>
-                  <span style="display:flex;align-items:baseline;justify-content:flex-end;gap:2px;font-weight:600;">
-                    <span>$</span><input type="number" id="price-${p.id}" readonly tabindex="-1" aria-label="${p.name}超市價錢" style="border:none;background:transparent;padding:0;margin:0;width:64px;font:inherit;font-weight:600;text-align:left;pointer-events:none;-moz-appearance:textfield;appearance:textfield;">
-                  </span>
-                </div>
+                <input type="hidden" id="price-${p.id}">
               </div>
             </div>
           `).join('')}
@@ -7590,7 +7585,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
 
     // Service Worker（正式檔案，滿足 Chrome「安裝應用程式」條件）
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js?v=37').then(function (reg) {
+      navigator.serviceWorker.register('./sw.js?v=38').then(function (reg) {
         // 每次打開檢查更新，唔使清網站資料
         try { reg.update(); } catch (e) {}
         if (reg.waiting) {
