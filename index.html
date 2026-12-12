@@ -4909,9 +4909,9 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       const content = $('weeklyReport').innerHTML;
       const w = window.open('', '_blank');
       if(!w){ showToast('請允許彈出視窗'); return; }
-      w.document.write('<html><head><meta charset="utf-8"><title>' + title + '</title><style>body{font-family:sans-serif;color:#222;margin:24px}h1{color:#D9232E;font-size:20pt}</style></head><body><h1>' + title + '</h1>' + content + '</body></html>');
+      w.document.write('<html><head><meta charset="utf-8"><title>' + title + '</title><style>*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font-family:sans-serif;color:#222;margin:16px}h1{color:#D9232E;font-size:18pt;margin:0 0 10px}.toolbar{margin-bottom:14px}.toolbar button{background:#D9232E;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-size:14px;margin-right:8px}.toolbar button.secondary{background:#eee;color:#333}@media print{.toolbar{display:none}}@page{size:A4;margin:12mm}</style></head><body><div class="toolbar"><button onclick="window.print()">列印 / 儲存為 PDF</button><button class="secondary" onclick="window.close()">關閉</button></div><h1>' + title + '</h1>' + content + '</body></html>');
       w.document.close();
-      setTimeout(function(){ w.print(); }, 300);
+
     }
 
     function renderWeeklyReport(){
