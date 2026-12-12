@@ -5146,10 +5146,136 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       } catch (e) { return ''; }
     }
 
+    // ========== 歷史分批載入（避免一次過砌幾百筆 DOM）==========
+    var HIST_BATCH = 30;
+    var _histRecords = [];      // 篩選後全部記錄（只存資料，唔即刻砌 DOM）
+    var _histShown = 0;         // 已渲染筆數
+    var _histPrevMap = null;    // record 物件 -> 上一筆記錄（一次過預計，唔逐筆全表搜尋）
+    var _histProdCache = {};    // storeId -> 可售產品 id 清單
+    var _histObserver = null;
+    var _histSignature = '';    // 資料未變就唔重砌，保留已載入批次同碌動位置
+    var _histDirty = true;
+
+    function histItemHtml(r) {
+      const prev = _histPrevMap ? _histPrevMap.get(r) : null;
+      // 歷史顯示：該店可售產品 ∪ 本筆記錄有資料的產品
+      const idSet = {};
+      (_histProdCache[r.storeId] || []).forEach(id => { idSet[id] = true; });
+      if (r.products) Object.keys(r.products).forEach(id => {
+        const pr = r.products[id];
+        if (pr && (pr.stock != null || pr.order != null || pr.price != null)) idSet[id] = true;
+      });
+      const histProds = PRODUCTS.filter(p => idSet[p.id]);
+      let hasAny = false;
+      const stocks = [], salesArr = [], orders = [], totals = [];
+      histProds.forEach(p => {
+        const pr = (r.products && r.products[p.id]) || {};
+        const stock = pr.stock != null && pr.stock !== '' ? Number(pr.stock) : null;
+        const order = pr.order != null && pr.order !== '' ? Number(pr.order) : null;
+        const total = (stock != null || order != null)
+          ? (stock != null ? stock : 0) + (order != null ? order : 0)
+          : null;
+        let sales = null;
+        if (prev && prev.products && prev.products[p.id] && stock != null) {
+          const lastEff = getEffectiveStock(prev.products[p.id]);
+          if (lastEff != null) sales = lastEff - stock;
+        }
+        if (stock != null || order != null || pr.price != null) hasAny = true;
+        stocks.push(stock != null ? stock : '—');
+        salesArr.push(sales != null ? sales : '—');
+        orders.push(order != null ? order : '—');
+        totals.push(total != null ? total : '—');
+      });
+      let table = '';
+      if (hasAny && histProds.length) {
+        table = '<div class="hist-scroll"><table class="hist-table"><thead><tr><th></th>' +
+          histProds.map(p => '<th>' + productShortCode(p.id) + '</th>').join('') +
+          '</tr></thead><tbody>' +
+          '<tr><td class="row-label">銷量</td>' + salesArr.map(v => '<td>' + v + '</td>').join('') + '</tr>' +
+          '<tr><td class="row-label">存貨</td>' + stocks.map(v => '<td>' + v + '</td>').join('') + '</tr>' +
+          '<tr><td class="row-label">落貨</td>' + orders.map(v => '<td>' + v + '</td>').join('') + '</tr>' +
+          '<tr class="total-row"><td class="row-label">合計</td>' + totals.map(v => '<td>' + v + '</td>').join('') + '</tr>' +
+          '</tbody></table></div>';
+      } else {
+        table = '（無詳細資料）';
+      }
+      return (
+        '<div class="history-item">' +
+          '<div class="history-header">' +
+            '<span>' + r.storeName + '</span>' +
+            '<span class="history-date">' + formatDateWithWeek(r.date) + '</span>' +
+          '</div>' +
+          '<div class="history-detail">' + table + '</div>' +
+          '<div class="hist-actions">' +
+            '<button class="btn btn-secondary btn-compact" onclick="loadRecordToForm(\'' + r.storeId + '\',\'' + r.date + '\')">載入修改</button>' +
+            '<button class="btn btn-danger btn-compact" onclick="deleteRecord(\'' + r.storeId + '\',\'' + r.date + '\')">刪除</button>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    function histAppendBatch() {
+      const list = $('historyList');
+      if (!list) return;
+      const sentinel = document.getElementById('histSentinel');
+      const next = _histRecords.slice(_histShown, _histShown + HIST_BATCH);
+      if (!next.length) return;
+      const html = next.map(histItemHtml).join('');
+      if (sentinel) sentinel.insertAdjacentHTML('beforebegin', html);
+      else list.insertAdjacentHTML('beforeend', html);
+      _histShown += next.length;
+      histUpdateSentinel();
+    }
+
+    function histUpdateSentinel() {
+      const sentinel = document.getElementById('histSentinel');
+      if (!sentinel) return;
+      const remain = _histRecords.length - _histShown;
+      if (remain <= 0) {
+        if (_histObserver) { _histObserver.disconnect(); _histObserver = null; }
+        sentinel.remove();
+        return;
+      }
+      sentinel.innerHTML = '<button type="button" class="btn btn-secondary" style="width:100%;" onclick="histAppendBatch()">載入更多（仲有 ' + remain + ' 筆）</button>';
+    }
+
     function renderHistory() {
+      const page = $('page-history');
+      // 唔喺歷史頁就唔砌 DOM，入頁先渲染（同步回調唔會拖慢其他頁）
+      if (page && page.classList.contains('hidden')) { _histDirty = true; return; }
       const storeFilter = $('historyStoreFilter') ? $('historyStoreFilter').value : '';
       const dateFilter = $('historyDateFilter') ? $('historyDateFilter').value : '';
-      let records = loadData().sort((a, b) => {
+      const all = loadData();
+      // 簽名：篩選 + 每筆店/日期/更新時間；未變就保留現有 DOM
+      let sig = storeFilter + '|' + dateFilter + '|' + all.length;
+      for (let i = 0; i < all.length; i++) {
+        sig += '|' + all[i].storeId + ',' + all[i].date + ',' + (all[i].updatedAt || all[i].createdAt || '');
+      }
+      const list = $('historyList');
+      if (!list) return;
+      if (!_histDirty && sig === _histSignature && list.children.length) return;
+      _histSignature = sig;
+      _histDirty = false;
+
+      // 一次過預計每筆嘅上一筆（同店、日期較早嘅最近一筆），取代逐筆 getLastRecord 全表搜尋
+      _histPrevMap = new Map();
+      const byStore = {};
+      all.forEach(r => { (byStore[r.storeId] = byStore[r.storeId] || []).push(r); });
+      Object.keys(byStore).forEach(sid => {
+        const arr = byStore[sid].slice().sort((a, b) => a.date.localeCompare(b.date));
+        let lastBefore = null, i = 0;
+        while (i < arr.length) {
+          let j = i;
+          while (j < arr.length && arr[j].date === arr[i].date) j++;
+          for (let k = i; k < j; k++) _histPrevMap.set(arr[k], lastBefore);
+          lastBefore = arr[j - 1];
+          i = j;
+        }
+      });
+      _histProdCache = {};
+      Object.keys(byStore).forEach(sid => { _histProdCache[sid] = getStoreProductIds(sid); });
+
+      let records = all.slice().sort((a, b) => {
         // 先按日期（新→舊），同日按首次記錄時間（新→舊），避免改價／修改打亂順序
         const dc = b.date.localeCompare(a.date);
         if (dc !== 0) return dc;
@@ -5160,72 +5286,24 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       });
       if (storeFilter) records = records.filter(r => r.storeId === storeFilter);
       if (dateFilter) records = records.filter(r => r.date === dateFilter);
+      _histRecords = records;
+      _histShown = 0;
+      if (_histObserver) { _histObserver.disconnect(); _histObserver = null; }
 
-      const list = $('historyList');
       if (records.length === 0) {
         list.innerHTML = '<div class="empty">沒有符合條件的記錄</div>';
         return;
       }
-
-      list.innerHTML = records.map(r => {
-        const prev = getLastRecord(r.storeId, r.date);
-        // 歷史顯示：該店可售產品 ∪ 本筆記錄有資料的產品
-        const idSet = {};
-        getStoreProductIds(r.storeId).forEach(id => { idSet[id] = true; });
-        if (r.products) Object.keys(r.products).forEach(id => {
-          const pr = r.products[id];
-          if (pr && (pr.stock != null || pr.order != null || pr.price != null)) idSet[id] = true;
-        });
-        const histProds = PRODUCTS.filter(p => idSet[p.id]);
-        let hasAny = false;
-        const stocks = [], salesArr = [], orders = [], totals = [];
-        histProds.forEach(p => {
-          const pr = (r.products && r.products[p.id]) || {};
-          const stock = pr.stock != null && pr.stock !== '' ? Number(pr.stock) : null;
-          const order = pr.order != null && pr.order !== '' ? Number(pr.order) : null;
-          const total = (stock != null || order != null)
-            ? (stock != null ? stock : 0) + (order != null ? order : 0)
-            : null;
-          let sales = null;
-          if (prev && prev.products && prev.products[p.id] && stock != null) {
-            const lastEff = getEffectiveStock(prev.products[p.id]);
-            if (lastEff != null) sales = lastEff - stock;
-          }
-          if (stock != null || order != null || pr.price != null) hasAny = true;
-          stocks.push(stock != null ? stock : '—');
-          salesArr.push(sales != null ? sales : '—');
-          orders.push(order != null ? order : '—');
-          totals.push(total != null ? total : '—');
-        });
-        const histKey = (r.storeId + '_' + r.date).replace(/[^a-zA-Z0-9_\-]/g, '_');
-        let table = '';
-        if (hasAny && histProds.length) {
-          table = '<div class="hist-scroll"><table class="hist-table"><thead><tr><th></th>' +
-            histProds.map(p => '<th>' + productShortCode(p.id) + '</th>').join('') +
-            '</tr></thead><tbody>' +
-            '<tr><td class="row-label">銷量</td>' + salesArr.map(v => '<td>' + v + '</td>').join('') + '</tr>' +
-            '<tr><td class="row-label">存貨</td>' + stocks.map(v => '<td>' + v + '</td>').join('') + '</tr>' +
-            '<tr><td class="row-label">落貨</td>' + orders.map(v => '<td>' + v + '</td>').join('') + '</tr>' +
-            '<tr class="total-row"><td class="row-label">合計</td>' + totals.map(v => '<td>' + v + '</td>').join('') + '</tr>' +
-            '</tbody></table></div>';
-        } else {
-          table = '（無詳細資料）';
-        }
-
-        return (
-          '<div class="history-item">' +
-            '<div class="history-header">' +
-              '<span>' + r.storeName + '</span>' +
-              '<span class="history-date">' + formatDateWithWeek(r.date) + '</span>' +
-            '</div>' +
-            '<div class="history-detail">' + table + '</div>' +
-            '<div class="hist-actions">' +
-              '<button class="btn btn-secondary btn-compact" onclick="loadRecordToForm(\'' + r.storeId + '\',\'' + r.date + '\')">載入修改</button>' +
-              '<button class="btn btn-danger btn-compact" onclick="deleteRecord(\'' + r.storeId + '\',\'' + r.date + '\')">刪除</button>' +
-            '</div>' +
-          '</div>'
-        );
-      }).join('');
+      // 先渲染最近一批，碌近底自動載入下一批（另有「載入更多」掣做後備）
+      list.innerHTML = '<div id="histSentinel" style="padding:8px 0;"></div>';
+      histAppendBatch();
+      const sentinel = document.getElementById('histSentinel');
+      if (sentinel && 'IntersectionObserver' in window) {
+        _histObserver = new IntersectionObserver(function (entries) {
+          if (entries.some(e => e.isIntersecting)) histAppendBatch();
+        }, { rootMargin: '600px 0px' });
+        _histObserver.observe(sentinel);
+      }
     }
 
     function clearHistoryFilters() {
