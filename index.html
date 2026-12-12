@@ -851,8 +851,6 @@
           <div id="productsList"></div>
           <div class="save-bar">
             <button class="btn btn-secondary" onclick="clearForm()">清除</button>
-            <button class="btn" onclick="aiAnalyze()">AI 分析銷量及建議落貨</button>
-            <div id="aiResult" style="white-space:pre-wrap;font-size:0.9rem;line-height:1.6;margin:8px 0;"></div>
             <button class="btn btn-primary" onclick="saveRecord()">儲存記錄</button>
           </div>
         </div>
@@ -3568,7 +3566,11 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
         </div>`;
       const orderBlock = `
         <div class="form-section">
-          <div class="section-title"><span class="step-num">2</span>落貨</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div class="section-title"><span class="step-num">2</span>落貨</div>
+            <button class="btn" style="width:auto;padding:4px 10px;font-size:0.8rem;border-radius:999px;" onclick="aiAnalyze()">AI 分析</button>
+          </div>
+          <div id="aiResult" style="white-space:pre-wrap;font-size:0.9rem;line-height:1.6;margin:8px 0;"></div>
           <p class="hint">填完存貨後輸入落貨，最後一欄 Enter 即儲存。</p>
           ${prods.map(p => `
             <div class="product-card" data-pid="${p.id}" id="prod-order-${p.id}">
