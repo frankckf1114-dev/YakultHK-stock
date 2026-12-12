@@ -309,8 +309,18 @@
     }
     .sales-price .sold-wrap {
       display: flex;
-      flex-direction: column;
-      gap: 4px;
+      flex-direction: row;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.9rem;
+    }
+    .sales-price .sold {
+      font-size: 0.95rem;
+      font-weight: 600;
+    }
+    .sales-price .daily-note {
+      color: var(--muted);
+      font-size: 0.85rem;
     }
     .price-field {
       width: 132px;
@@ -3543,8 +3553,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
                 <div class="sold-wrap">
                   <span class="label">銷量</span>
                   <span class="sold" id="sold-${p.id}">—</span>
-                  <span class="label" style="margin-left:14px;">平均每日</span>
-                  <span class="sold" id="daily-${p.id}">—</span>
+<span class="daily-note">（平均每日 <span id="daily-${p.id}">—</span>）</span>
                 </div>
                 <input type="hidden" id="price-${p.id}">
               </div>
