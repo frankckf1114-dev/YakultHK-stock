@@ -2362,6 +2362,68 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       };
     }
 
+    // 上傳前保護：本機某部分資料較舊／空白時，唔可以成個 payload 蓋走雲端較新內容。
+    // 例如 ANNA 喺雲端入咗集團價錢後，手機本機價錢仍係舊版；之後儲存一筆記錄觸發上傳，
+    // 舊版會保留雲端價錢。剛喺本機改完價錢（本機時間較新）則以本機為準，刪除亦會生效。
+    function preserveRemoteSectionsOnUpload(out, remotePayload) {
+      if (!out || !remotePayload || typeof remotePayload !== 'object') return out;
+      const remoteAt = (remotePayload.meta && remotePayload.meta.updatedAt) || '';
+
+      // 記錄：兩邊合併，同一店同一日以 updatedAt 較新為準；刪除標記兩邊合併後再套用。
+      if (Array.isArray(remotePayload.records) && remotePayload.records.length) {
+        out.deletedKeys = mergeDeletedKeys(out.deletedKeys || {}, remotePayload.deletedKeys || {});
+        saveDeletedKeys(out.deletedKeys);
+        const merged = mergeRecords(out.records || [], remotePayload.records, true);
+        if (merged.length >= (out.records || []).length || remotePayload.records.length > (out.records || []).length) {
+          out.records = merged;
+          try { localStorage.setItem('yakult_records', JSON.stringify(merged)); } catch (e) {}
+        }
+      } else if (remotePayload.deletedKeys) {
+        out.deletedKeys = mergeDeletedKeys(out.deletedKeys || {}, remotePayload.deletedKeys || {});
+      }
+
+      // 集團價錢：本機較新用本機；否則以雲端為準合併（雲端同期間優先，本機獨有期間保留）。
+      if (remotePayload.schedule && typeof remotePayload.schedule === 'object' &&
+          Object.keys(remotePayload.schedule).length) {
+        const localAt = localStorage.getItem('yakult_schedule_updated_at') || '';
+        if (!localAt || (remoteAt && remoteAt > localAt)) {
+          const mergedSchedule = {};
+          const chains = {};
+          Object.keys(out.schedule || {}).forEach(c => { chains[c] = true; });
+          Object.keys(remotePayload.schedule).forEach(c => { chains[c] = true; });
+          Object.keys(chains).forEach(chain => {
+            const byDate = {};
+            ((out.schedule || {})[chain] || []).forEach(e => {
+              if (e && e.effectiveDate) byDate[e.effectiveDate] = e;
+            });
+            (remotePayload.schedule[chain] || []).forEach(e => {
+              if (e && e.effectiveDate) byDate[e.effectiveDate] = e;
+            });
+            mergedSchedule[chain] = Object.keys(byDate).sort().map(d => byDate[d]);
+          });
+          out.schedule = normalizeScheduleData(mergedSchedule);
+          try {
+            localStorage.setItem('yakult_scheduled_prices', JSON.stringify(out.schedule));
+            if (remoteAt) localStorage.setItem('yakult_schedule_updated_at', remoteAt);
+          } catch (e) {}
+        }
+      }
+
+      // 到期日資料：同樣原則，本機較舊時雲端同日期優先、本機獨有日期保留。
+      if (remotePayload.expiry && typeof remotePayload.expiry === 'object' &&
+          Object.keys(remotePayload.expiry).length) {
+        const localAt = localStorage.getItem('yakult_expiry_updated_at') || '';
+        if (!localAt || (remoteAt && remoteAt > localAt)) {
+          out.expiry = Object.assign({}, out.expiry || {}, remotePayload.expiry);
+          try {
+            localStorage.setItem('yakult_expiry_by_date', JSON.stringify(out.expiry));
+            if (remoteAt) localStorage.setItem('yakult_expiry_updated_at', remoteAt);
+          } catch (e) {}
+        }
+      }
+      return out;
+    }
+
     function applyRemotePayload(payload) {
       if (!payload || typeof payload !== 'object') return 0;
       const local = loadData();
@@ -2562,7 +2624,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
 
         // 2) 上傳
         if (!pullOnly && !skipUpload) {
-          const out = buildSyncPayload();
+          const out = preserveRemoteSectionsOnUpload(buildSyncPayload(), remotePayload);
           const localRecCount = recordCountOf(out);
 
           // 雙重保險：本機仍空且雲端有數 → 唔上傳
@@ -7511,7 +7573,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
 
     // Service Worker（正式檔案，滿足 Chrome「安裝應用程式」條件）
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js?v=33').then(function (reg) {
+      navigator.serviceWorker.register('./sw.js?v=34').then(function (reg) {
         // 每次打開檢查更新，唔使清網站資料
         try { reg.update(); } catch (e) {}
         if (reg.waiting) {
