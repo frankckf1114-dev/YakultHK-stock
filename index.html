@@ -7655,6 +7655,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       deferredInstallPrompt = e;
+      if (window.AndroidPrint) return;
       if (isAndroidTablet()) return;
       const ban = document.getElementById('installBanner');
       const btn = document.getElementById('btnInstall');
@@ -7693,7 +7694,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
       const isStandalone = window.matchMedia('(display-mode: standalone)').matches
         || window.navigator.standalone === true;
-      if (isStandalone) {
+      if (isStandalone || window.AndroidPrint) {
         ban.style.display = 'none';
         return;
       }
