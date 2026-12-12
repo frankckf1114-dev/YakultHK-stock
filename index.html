@@ -870,14 +870,6 @@
     <!-- 歷史記錄頁 -->
     <div id="page-history" class="hidden">
       <div class="card">
-        <div class="card-title" id="weeklyTitle">每週銷量</div>
-        <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;">
-          <select id="weekSelect" style="flex:1;" onchange="selectWeek(this.value)"></select>
-          <button class="btn btn-primary" style="width:auto;padding:6px 14px;" onclick="printWeeklyReport()">出 PDF 報告</button>
-        </div>
-        <div id="weeklyReport"></div>
-      </div>
-      <div class="card">
         <div class="card-title">歷史記錄</div>
         <div style="display:grid;gap:10px;">
           <div>
@@ -965,6 +957,7 @@
           <select id="reportWeekSelect"></select>
         </div>
         <button class="btn btn-primary" style="margin-bottom:10px;" onclick="exportWeekPDF()">匯出每週銷量（PDF）</button>
+        <div class="hidden"><div id="weeklyTitle"></div><div id="weeklyReport"></div><select id="weekSelect"></select></div>
         <input type="hidden" id="reportDateFrom">
         <input type="hidden" id="reportDateTo">
         <div id="backupStatus" style="font-size:0.85rem;margin-bottom:10px;padding:8px 10px;border-radius:8px;background:#f5f5f5;color:var(--muted);"></div>
@@ -7615,7 +7608,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
 
     // ========== 頁面切換 ==========
     function showPage(page) {
-      if (arguments[0] === 'history') { fillWeekSelect(); renderWeeklyReport(); } if (arguments[0] === 'settings') fillReportWeekSelect();
+      if (arguments[0] === 'settings') fillReportWeekSelect();
       ['today', 'history', 'prices', 'tools', 'route', 'settings'].forEach(p => {
         const pg = $('page-' + p);
         const nv = $('nav-' + p);
