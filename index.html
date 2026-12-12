@@ -851,6 +851,8 @@
           <div id="productsList"></div>
           <div class="save-bar">
             <button class="btn btn-secondary" onclick="clearForm()">清除</button>
+            <button class="btn" onclick="aiAnalyze()">AI 分析銷量及建議落貨</button>
+            <div id="aiResult" style="white-space:pre-wrap;font-size:0.9rem;line-height:1.6;margin:8px 0;"></div>
             <button class="btn btn-primary" onclick="saveRecord()">儲存記錄</button>
           </div>
         </div>
@@ -1044,6 +1046,10 @@
         <div style="margin-bottom:8px;">
           <label>我的顯示名稱（選填）</label>
           <input type="text" id="syncUserName" placeholder="例如：阿明" autocomplete="off">
+        </div>
+        <div style="margin-bottom:8px;">
+          <label>OpenRouter AI 密鑰（只存本機，唔同步）</label>
+          <input type="password" id="orKey" placeholder="sk-or-..." autocomplete="off" onchange="localStorage.setItem('orKey',this.value.trim());showToast('AI 密鑰已儲存本機')">
         </div>
         <div class="btn-group" style="margin-bottom:8px;">
           <button class="btn btn-primary" onclick="saveSyncSettings()">儲存同步設定</button>
@@ -3350,7 +3356,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       refreshStoreDropdowns();
       renderStoreManageList();
 
-      $('recordDate').value = todayStr();
+      $('recordDate').value = todayStr(); if($('orKey')) $('orKey').value=localStorage.getItem('orKey')||'';
       renderExpiryInputs();
       loadSyncForm();
       if (getSyncSettings().enabled && isSyncConfigured()) { syncNow(false); startSyncPolling(); }
@@ -3567,8 +3573,13 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
           ${prods.map(p => `
             <div class="product-card" data-pid="${p.id}" id="prod-order-${p.id}">
               <div class="product-name">${p.name}</div>
+              <div class="info-row">
+                <span class="label">建議落貨</span>
+                <span class="value" id="suggest-${p.id}">—</span>
+              </div>
+              <div class="daily-note" id="orderAdvice-${p.id}" style="color:var(--muted);font-size:0.85rem;"></div>
               <label>實際落貨（${isBottleUnit(p.id) ? '支' : '排'}）</label>
-              <input type="number" class="stock-input" id="order-${p.id}" min="0" step="1" inputmode="numeric" placeholder="">
+              <input type="number" class="stock-input" id="order-${p.id}" min="0" step="1" inputmode="numeric" placeholder="" oninput="checkOrderAdvice('${p.id}')">
             </div>
           `).join('')}
         </div>`;
@@ -4874,6 +4885,31 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
     // 記錄「載入修改」時的原始店舖+日期，方便改日期後搬移記錄
     let editingOriginal = null; // { storeId, date } or null
 
+
+    async function aiAnalyze(){
+      const key=(localStorage.getItem('orKey')||'').trim();
+      const out=$('aiResult');
+      if(!key){out.textContent='請先去「設定」頁填 OpenRouter AI 密鑰。';return;}
+      const storeId=$('storeSelect').value; const date=$('recordDate').value||todayStr();
+      const store=(state.stores||[]).find(function(x){return x.id===storeId;});
+      if(!store){out.textContent='請先選擇店舖。';return;}
+      const recs=(state.records||[]).filter(function(r){return r.storeId===storeId;}).sort(function(a,b){return a.date<b.date?-1:1;}).slice(-14);
+      const cur={}; (store.productIds||[]).forEach(function(pid){const st=$('stock-'+pid),od=$('order-'+pid);cur[pid]={stock:st?st.value:'',order:od?od.value:''};});
+      const chain=getStoreChain(storeId);
+      const sched=chain&&state.schedule?state.schedule[chain]:null;
+      const prompt='你係香港益力多車隊送貨嘅銷售分析助手。用書面廣東話，簡潔。根據以下數據分析銷量並建議今次落貨數（單位：排，十支裝1條=5排，其餘1條=10排，建議以條為單位）。銷量=上次存貨+上次落貨-今次存貨。考慮：同價錢期間銷量、價錢期一般星期五至下星期四、之後轉回正價銷量會跌、店舖車期（visitDays 0=星期日）、現有存貨。逐款產品俾：平均每日銷量、建議落貨（條）、一句理由。數據不足要講明。\n店舖：'+JSON.stringify({name:store.name,visitDays:store.visitDays,products:store.productIds})+'\n今日：'+date+'\n今次輸入存貨/落貨：'+JSON.stringify(cur)+'\n集團價錢期：'+JSON.stringify(sched)+'\n最近記錄（日期,產品存貨/落貨/價錢）：'+JSON.stringify(recs.map(function(r){return {date:r.date,items:r.items};}));
+      out.textContent='AI 分析中…';
+      const models=['google/gemma-4-31b-it:free','nvidia/nemotron-3-ultra-550b-a55b:free','google/gemma-4-26b-a4b-it:free'];
+      for(const model of models){
+        try{
+          const res=await fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:model,messages:[{role:'user',content:prompt}]})});
+          const data=await res.json();
+          const txt=data&&data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content;
+          if(txt){out.textContent=txt;return;}
+        }catch(e){}
+      }
+      out.textContent='AI 分析失敗，可能免費額度用完或網絡問題，稍後再試。';
+    }
     function saveRecord() {
       const storeId = $('storeSelect').value;
       const date = $('recordDate').value;
