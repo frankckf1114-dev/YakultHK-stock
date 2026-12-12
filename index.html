@@ -5112,6 +5112,21 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
         return;
       }
 
+      // 超出總陳列容量（支）→ 儲存前先確認，取消就唔儲存、留喺記錄頁改數
+      const capStore = STORES.find(s => s.id === storeId);
+      const cap = capStore && capStore.displayCapacity > 0 ? capStore.displayCapacity : 0;
+      if (cap) {
+        let totalBottles = 0;
+        prods.forEach(p => {
+          const pr = products[p.id];
+          if (!pr) return;
+          totalBottles += ((pr.stock || 0) + (pr.order || 0)) * bottlesPerRow(p.id);
+        });
+        if (totalBottles > cap) {
+          if (!confirm('超出陳列 ' + (totalBottles - cap) + ' 支（共 ' + totalBottles + ' 支／容量 ' + cap + ' 支），確定儲存？')) return;
+        }
+      }
+
       let records = loadData();
 
       // 若從「載入修改」進來並改了日期／店舖 → 刪除舊日期那筆（搬移）
