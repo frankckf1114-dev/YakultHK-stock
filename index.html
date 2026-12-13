@@ -900,11 +900,12 @@
     <div id="page-prices" class="hidden">
       <div class="card">
         <div class="card-title">集團價錢</div>
-        <p style="font-size:0.8rem;color:var(--muted);margin-bottom:10px;">設定某集團喺一段期間用嘅價錢。結束日期可留空，代表一直用到下一段價錢開始為止。儲存後會同步到雲端。</p>
+        <p style="font-size:0.85rem;color:var(--muted);margin-bottom:10px;">價錢由 ANNA 每星期五更新。</p>
+        <button type="button" id="priceRefreshBtn" class="btn btn-primary" style="margin-bottom:12px;" onclick="refreshPricesFromCloud()">更新</button>
         <div style="margin-bottom:8px;">
           <label>集團</label>
           <select id="scheduleChain" onchange="loadScheduleForm()">
-            <option value="">請選擇集團</option>
+            <option value="">全部集團</option>
             <option value="百佳">百佳</option>
             <option value="惠康">惠康</option>
             <option value="一田">一田</option>
@@ -914,18 +915,6 @@
             <option value="其他">其他</option>
           </select>
         </div>
-        <div style="display:flex;gap:8px;margin-bottom:8px;">
-          <div style="flex:1 1 0;min-width:0;">
-            <label>開始日期</label>
-            <input type="date" id="scheduleEffectiveDate" style="width:100%;min-width:0;">
-          </div>
-          <div style="flex:1 1 0;min-width:0;">
-            <label>結束日期（可留空）</label>
-            <input type="date" id="scheduleEndDate" style="width:100%;min-width:0;">
-          </div>
-        </div>
-        <div id="schedulePrices"></div>
-        <button type="button" class="btn btn-primary" style="margin-bottom:12px;" onclick="saveSchedule()">儲存集團價錢</button>
         <div id="scheduleSummary" style="font-size:0.85rem;color:var(--muted);"></div>
       </div>
     </div>
@@ -2955,97 +2944,61 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
     }
 
     function loadScheduleForm() {
-      if (!$('scheduleChain') || !$('schedulePrices')) return;
-      if (!$('scheduleChain').value) $('scheduleChain').value = '百佳';
-      const chain = $('scheduleChain').value;
-      if (!chain) {
-        if ($('scheduleEffectiveDate')) $('scheduleEffectiveDate').value = '';
-        if ($('scheduleEndDate')) $('scheduleEndDate').value = '';
-        $('schedulePrices').innerHTML = '';
-        renderScheduleSummary();
-        return;
-      }
-      // 新增一段時日期／價錢留白（不覆蓋其他已存時段）
-      if ($('scheduleEffectiveDate')) $('scheduleEffectiveDate').value = '';
-      if ($('scheduleEndDate')) $('scheduleEndDate').value = '';
-      $('schedulePrices').innerHTML = defaultProductIdsForChain(chain).map(id => getProductById(id)).filter(Boolean).map(p => `
-        <div style="margin-bottom:8px;">
-          <label>${p.name} 集團價錢 ($)</label>
-          <input type="number" id="sched-price-${p.id}" min="0" step="0.1" placeholder="" value="">
-        </div>
-      `).join('');
+      // 價錢頁只供查看，價錢由 ANNA 每星期五更新
       renderScheduleSummary();
     }
 
-    function saveSchedule() {
-      const chain = $('scheduleChain').value;
-      if (!chain) {
-        showToast('請先選擇集團');
-        return;
-      }
-      const effectiveDate = $('scheduleEffectiveDate').value;
-      if (!effectiveDate) {
-        showToast('請選擇開始日期');
-        return;
-      }
-      const endDate = $('scheduleEndDate') ? $('scheduleEndDate').value : '';
-      if (endDate && endDate < effectiveDate) {
-        showToast('結束日期唔可以早過開始日期');
-        return;
-      }
-      const prices = {};
-      PRODUCTS.forEach(p => {
-        const el = $(`sched-price-${p.id}`);
-        if (!el) return;
-        const v = el.value;
-        if (v !== '') prices[p.id] = parseFloat(v);
-      });
-      if (!Object.keys(prices).length) {
-        showToast('請至少輸入一個產品價錢');
-        return;
-      }
 
-      const data = loadScheduleData();
-      const list = (data[chain] || []).slice();
-      const idx = list.findIndex(e => e.effectiveDate === effectiveDate);
-      if (idx >= 0) {
-        // 同一生效日：合併價錢（新輸入覆蓋），不改其他時段
-        list[idx] = {
-          effectiveDate: effectiveDate,
-          prices: Object.assign({}, list[idx].prices || {}, prices)
-        };
-        if (endDate) list[idx].endDate = endDate;
-      } else {
-        const entry = { effectiveDate: effectiveDate, prices: prices };
-        if (endDate) entry.endDate = endDate;
-        list.push(entry);
-      }
-      list.sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
-      data[chain] = list;
-      saveScheduleData(data);
-
-      // 只更新「本段生效日至下一段生效前」的歷史，不改更早日期
-      const entry = list.find(e => e.effectiveDate === effectiveDate);
-      const updatedCount = applyScheduleToHistory(chain, effectiveDate, entry ? entry.prices : prices);
-      renderScheduleSummary();
-      PRODUCTS.forEach(p => {
-        const el = $(`sched-price-${p.id}`);
-        if (el) el.value = '';
-      });
-      if ($('scheduleEffectiveDate')) $('scheduleEffectiveDate').value = '';
-      if ($('scheduleEndDate')) $('scheduleEndDate').value = '';
-      if ($('scheduleChain')) $('scheduleChain').value = '';
-      if (typeof loadScheduleForm === 'function') loadScheduleForm();
-      const curStore = $('storeSelect') && $('storeSelect').value;
-      if (curStore && getStoreChain(curStore) === chain) {
-        onStoreChange();
-      }
-      if ($('page-history') && !$('page-history').classList.contains('hidden')) {
-        renderHistory();
-      }
-      showToast(`${chain} ${effectiveDate}${endDate ? ' 至 ' + endDate : ' 起'}已儲存；更新 ${updatedCount} 筆該期間歷史`);
-      if (typeof syncNow === 'function') {
-        try { syncNow(false, false, true); } catch (e) {}
+    // 價錢頁「更新」：只由雲端 pull 最新集團價錢，唔上傳、唔改本地記錄
+    async function refreshPricesFromCloud() {
+      const btn = $('priceRefreshBtn');
+      const s = getSyncSettings();
+      if (!s.enabled) { showToast('請先開啟同步'); return; }
+      if (!isSyncConfigured()) { showToast('請完成 URL、key、同步碼'); return; }
+      if (btn) { btn.disabled = true; btn.textContent = '更新中…'; }
+      showToast('更新緊價錢…');
+      try {
+        let base = (s.url || '').trim().replace(/\/$/, '');
+        base = base.replace(/\/rest\/v1\/?$/i, '');
+        const team = encodeURIComponent(s.team);
+        const headers = { 'apikey': s.key, 'Authorization': 'Bearer ' + s.key, 'Content-Type': 'application/json' };
+        const res = await fetch(base + '/rest/v1/inventory_sync?team_code=eq.' + team + '&select=payload,updated_at', { headers });
+        const text = await res.text();
+        if (!res.ok) throw new Error('讀取HTTP' + res.status);
+        let rows = [];
+        try { rows = JSON.parse(text || '[]'); } catch (e) { rows = []; }
+        const remotePayload = rows && rows.length ? rows[0].payload : null;
+        const remoteSchedule = remotePayload && remotePayload.schedule;
+        if (!remoteSchedule || typeof remoteSchedule !== 'object' || !Object.keys(remoteSchedule).length) {
+          showToast('雲端暫時未有集團價錢');
+          renderScheduleSummary();
+          return;
+        }
+        // 合併：雲端同集團同期間優先，本機獨有期間保留；空雲端唔覆寫（上面已攔截）
+        const local = loadScheduleData();
+        const merged = {};
+        const chains = {};
+        Object.keys(local || {}).forEach(c => { chains[c] = true; });
+        Object.keys(remoteSchedule).forEach(c => { chains[c] = true; });
+        Object.keys(chains).forEach(chain => {
+          const byDate = {};
+          ((local || {})[chain] || []).forEach(e => { if (e && e.effectiveDate) byDate[e.effectiveDate] = e; });
+          const remoteList = Array.isArray(remoteSchedule[chain]) ? remoteSchedule[chain]
+            : (remoteSchedule[chain] && remoteSchedule[chain].effectiveDate ? [remoteSchedule[chain]] : []);
+          remoteList.forEach(e => { if (e && e.effectiveDate) byDate[e.effectiveDate] = e; });
+          merged[chain] = Object.keys(byDate).sort().map(d => byDate[d]);
+        });
+        const normalized = normalizeScheduleData(merged);
+        localStorage.setItem('yakult_scheduled_prices', JSON.stringify(normalized));
+        const remoteAt = (remotePayload.meta && remotePayload.meta.updatedAt) || (rows[0] && rows[0].updated_at) || '';
+        if (remoteAt) localStorage.setItem('yakult_schedule_updated_at', remoteAt);
+        renderScheduleSummary();
+        showToast('已更新最新集團價錢');
+      } catch (e) {
+        console.error(e);
+        showToast('更新價錢失敗，請檢查網絡／同步設定');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '更新'; }
       }
     }
 
@@ -3092,59 +3045,14 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       return count;
     }
 
-    // 載入某段預計轉價到表單以便修改（集團突然轉價時用）
-    function editScheduleEntry(chain, effectiveDate) {
-      if (!chain || !effectiveDate) return;
-      const data = loadScheduleData();
-      const list = data[chain] || [];
-      const entry = list.find(e => e.effectiveDate === effectiveDate);
-      if (!entry) {
-        showToast('找不到該段預計轉價');
-        return;
-      }
-      if ($('scheduleChain')) $('scheduleChain').value = chain;
-      // 先渲染價錢輸入框
-      if (typeof loadScheduleForm === 'function') {
-        // loadScheduleForm 會清空日期；改手動填
-        $('schedulePrices').innerHTML = defaultProductIdsForChain(chain).map(id => getProductById(id)).filter(Boolean).map(p => {
-          const v = entry.prices && entry.prices[p.id] != null ? entry.prices[p.id] : '';
-          return '<div style="margin-bottom:8px;">' +
-            '<label>' + p.name + ' 集團價錢 ($)</label>' +
-            '<input type="number" id="sched-price-' + p.id + '" min="0" step="0.1" placeholder="" value="' + v + '">' +
-            '</div>';
-        }).join('');
-      }
-      if ($('scheduleEffectiveDate')) $('scheduleEffectiveDate').value = effectiveDate;
-      if ($('scheduleEndDate')) $('scheduleEndDate').value = entry.endDate || '';
-      if ($('scheduleChain')) $('scheduleChain').value = chain;
-      showToast('已載入「' + chain + '」' + effectiveDate + (entry.endDate ? ' 至 ' + entry.endDate : ' 起') + '，修改後按儲存');
-      // 捲動到表單
-      const card = $('scheduleEffectiveDate');
-      if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-
-    function deleteScheduleEntry(chain, effectiveDate) {
-      if (!chain || !effectiveDate) return;
-      if (!confirm('刪除「' + chain + '」於 ' + effectiveDate + ' 起的預計轉價？')) return;
-      const data = loadScheduleData();
-      const list = (data[chain] || []).filter(e => e.effectiveDate !== effectiveDate);
-      if (list.length) data[chain] = list;
-      else delete data[chain];
-      saveScheduleData(data);
-      renderScheduleSummary();
-      showToast('已刪除該段預計轉價');
-      if (typeof syncNow === 'function') {
-        try { syncNow(false, false, true); } catch (e) {}
-      }
-    }
-
     function renderScheduleSummary() {
       if (!$('scheduleSummary')) return;
       pruneExpiredSchedules();
       const data = loadScheduleData();
-      const chains = Object.keys(data);
+      const filterChain = $('scheduleChain') ? $('scheduleChain').value : '';
+      const chains = Object.keys(data).filter(c => !filterChain || c === filterChain);
       if (!chains.length) {
-        $('scheduleSummary').innerHTML = '尚未設定任何集團價錢';
+        $('scheduleSummary').innerHTML = filterChain ? ('尚未設定' + filterChain + '集團價錢') : '尚未設定任何集團價錢';
         return;
       }
       const today = todayStr();
@@ -3173,14 +3081,10 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
               '<span style="flex-shrink:0;font-variant-numeric:tabular-nums;font-family:ui-monospace,Menlo,Consolas,monospace;">' + priceText + '</span>' +
               '</div>';
           }).filter(Boolean).join('');
-          const btnStyle = 'padding:2px 10px;font-size:0.72rem;line-height:1.5;min-height:0;width:auto;border-radius:6px;';
           html += '<div style="padding:8px 0;border-bottom:1px solid #f0f0f0;">' +
             '<div style="margin-bottom:4px;white-space:nowrap;"><strong>' + chain + '</strong>　' + (e.effectiveDate || '') + (e.endDate ? ' 至 ' + e.endDate : ' 起') + ' ' + tag + '</div>' +
             (priceLines || '<div style="font-size:0.75rem;color:#999;">（未設價錢）</div>') +
-            '<div style="display:flex;gap:6px;justify-content:flex-end;margin-top:4px;">' +
-            '<button type="button" class="btn btn-secondary" style="' + btnStyle + '" onclick="editScheduleEntry(\'' + chain + '\',\'' + e.effectiveDate + '\')">修改</button>' +
-            '<button type="button" class="btn" style="' + btnStyle + 'background:#dc3545;color:#fff;" onclick="deleteScheduleEntry(\'' + chain + '\',\'' + e.effectiveDate + '\')">刪除</button>' +
-            '</div></div>';
+            '</div>';
         });
       });
       $('scheduleSummary').innerHTML = html;
