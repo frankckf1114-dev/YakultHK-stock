@@ -2387,6 +2387,29 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
     // 上傳前保護：本機某部分資料較舊／空白時，唔可以成個 payload 蓋走雲端較新內容。
     // 例如 ANNA 喺雲端入咗集團價錢後，手機本機價錢仍係舊版；之後儲存一筆記錄觸發上傳，
     // 舊版會保留雲端價錢。剛喺本機改完價錢（本機時間較新）則以本機為準，刪除亦會生效。
+    // 合併全場特價 note：base 同集團同 effectiveDate 無 note 而 source 有，就補返（唔改價錢）；
+    // source 有 note 嘅期間 base 完全無，亦補入該段，避免同步洗走提示。
+    function mergeScheduleNotes(baseSchedule, sourceSchedule) {
+      const out = normalizeScheduleData(baseSchedule || {});
+      const src = normalizeScheduleData(sourceSchedule || {});
+      Object.keys(src).forEach(chain => {
+        (src[chain] || []).forEach(se => {
+          if (!se || !se.note) return;
+          if (!out[chain]) out[chain] = [];
+          let be = out[chain].find(e => e.effectiveDate === se.effectiveDate);
+          if (!be) {
+            be = { effectiveDate: se.effectiveDate, prices: {} };
+            if (se.endDate) be.endDate = se.endDate;
+            out[chain].push(be);
+          }
+          if (!be.note) be.note = se.note;
+          if (!be.endDate && se.endDate) be.endDate = se.endDate;
+        });
+        if (out[chain]) out[chain].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
+      });
+      return out;
+    }
+
     function preserveRemoteSectionsOnUpload(out, remotePayload) {
       if (!out || !remotePayload || typeof remotePayload !== 'object') return out;
       const remoteAt = (remotePayload.meta && remotePayload.meta.updatedAt) || '';
@@ -2419,7 +2442,11 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
               if (e && e.effectiveDate) byDate[e.effectiveDate] = e;
             });
             (remotePayload.schedule[chain] || []).forEach(e => {
-              if (e && e.effectiveDate) byDate[e.effectiveDate] = e;
+              if (e && e.effectiveDate) {
+                const prev = byDate[e.effectiveDate];
+                byDate[e.effectiveDate] = (prev && prev.note && !e.note)
+                  ? Object.assign({}, e, { note: prev.note }) : e;
+              }
             });
             mergedSchedule[chain] = Object.keys(byDate).sort().map(d => byDate[d]);
           });
@@ -2428,6 +2455,10 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
             localStorage.setItem('yakult_scheduled_prices', JSON.stringify(out.schedule));
             if (remoteAt) localStorage.setItem('yakult_schedule_updated_at', remoteAt);
           } catch (e) {}
+        } else {
+          // 本機較新都唔可以洗走雲端全場特價 note：補返 note，價錢照用本機
+          out.schedule = mergeScheduleNotes(out.schedule || {}, remotePayload.schedule);
+          try { localStorage.setItem('yakult_scheduled_prices', JSON.stringify(out.schedule)); } catch (e) {}
         }
       }
 
@@ -2476,8 +2507,16 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
         if (remoteSchedEmpty && localSchedHas) {
           /* skip */
         } else if (!localAt || (remoteAt && remoteAt > localAt)) {
-          localStorage.setItem('yakult_scheduled_prices', JSON.stringify(normalizeScheduleData(payload.schedule)));
+          // 雲端較新用雲端，normalize 保留 note；本機獨有 note 補返，唔好洗走
+          let localSched = {};
+          try { localSched = localSchedRaw ? JSON.parse(localSchedRaw) : {}; } catch (e) {}
+          localStorage.setItem('yakult_scheduled_prices', JSON.stringify(mergeScheduleNotes(payload.schedule, localSched)));
           if (remoteAt) localStorage.setItem('yakult_schedule_updated_at', remoteAt);
+        } else {
+          // 本機較新唔接收雲端價錢，但雲端全場特價 note 要補返入本機
+          let localSched = {};
+          try { localSched = localSchedRaw ? JSON.parse(localSchedRaw) : {}; } catch (e) {}
+          localStorage.setItem('yakult_scheduled_prices', JSON.stringify(mergeScheduleNotes(localSched, payload.schedule)));
         }
       }
       if (payload.expiry && typeof payload.expiry === 'object') {
