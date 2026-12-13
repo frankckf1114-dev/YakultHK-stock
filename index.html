@@ -900,7 +900,7 @@
     <div id="page-prices" class="hidden">
       <div class="card">
         <div class="card-title">集團價錢</div>
-        <p style="font-size:0.85rem;color:var(--muted);margin-bottom:10px;">價錢由 ANNA 每星期五更新。</p>
+        <p style="font-size:0.85rem;color:var(--muted);margin-bottom:10px;">價錢由 ANNA 每日更新。</p>
         <button type="button" id="priceRefreshBtn" class="btn btn-primary" style="margin-bottom:12px;" onclick="refreshPricesFromCloud()">更新</button>
         <div style="margin-bottom:8px;">
           <label>集團</label>
@@ -2944,7 +2944,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
     }
 
     function loadScheduleForm() {
-      // 價錢頁只供查看，價錢由 ANNA 每星期五更新
+      // 價錢頁只供查看，價錢由 ANNA 每日更新
       renderScheduleSummary();
     }
 
