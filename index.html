@@ -900,7 +900,6 @@
     <div id="page-prices" class="hidden">
       <div class="card">
         <div class="card-title">集團價錢</div>
-        <p style="font-size:0.85rem;color:var(--muted);margin-bottom:10px;">每天8點更新</p>
         <div id="scheduleSummary" style="font-size:0.85rem;color:var(--muted);"></div>
         <button type="button" id="priceRefreshBtn" class="btn btn-primary" style="margin-top:12px;" onclick="refreshPricesFromCloud()">更新</button>
       </div>
@@ -2931,7 +2930,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
     }
 
     function loadScheduleForm() {
-      // 價錢頁只供查看，每天8點更新
+      // 價錢頁只供查看
       renderScheduleSummary();
     }
 
