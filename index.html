@@ -2826,11 +2826,12 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
             .map(e => {
               const entry = { effectiveDate: e.effectiveDate, prices: e.prices || {} };
               if (e.endDate) entry.endDate = e.endDate;
+              if (e.note) entry.note = e.note;
               return entry;
             })
             .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
         } else if (v.effectiveDate) {
-          out[chain] = [Object.assign({ effectiveDate: v.effectiveDate, prices: v.prices || {} }, v.endDate ? { endDate: v.endDate } : {})];
+          out[chain] = [Object.assign({ effectiveDate: v.effectiveDate, prices: v.prices || {} }, v.endDate ? { endDate: v.endDate } : {}, v.note ? { note: v.note } : {})];
         }
       });
       return out;
@@ -2981,7 +2982,9 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       if (!$('scheduleSummary')) return;
       pruneExpiredSchedules();
       const data = loadScheduleData();
-      const chains = ['百佳', '惠康'].filter(c => data[c] && data[c].length);
+      const preferred = ['百佳', '惠康', '佳寶'];
+      const chains = preferred.filter(c => data[c] && data[c].length)
+        .concat(Object.keys(data).filter(c => preferred.indexOf(c) < 0 && data[c] && data[c].length));
       if (!chains.length) {
         $('scheduleSummary').innerHTML = '尚未設定任何集團價錢';
         return;
@@ -3013,9 +3016,11 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
               '<span style="flex-shrink:0;font-variant-numeric:tabular-nums;font-family:ui-monospace,Menlo,Consolas,monospace;">' + priceText + '</span>' +
               '</div>';
           }).filter(Boolean).join('');
+          const noteHtml = e.note ? '<div style="color:#c62828;font-weight:700;font-size:0.85rem;margin:2px 0 4px;">' + String(e.note).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</div>' : '';
           html += '<div style="padding:8px 0;border-bottom:1px solid #f0f0f0;">' +
             '<div style="margin-bottom:4px;white-space:nowrap;">' + (e.effectiveDate || '') + (e.endDate ? ' 至 ' + e.endDate : ' 起') + ' ' + tag + '</div>' +
-            (priceLines || '<div style="font-size:0.75rem;color:#999;">（未設價錢）</div>') +
+            noteHtml +
+            (priceLines || (e.note ? '' : '<div style="font-size:0.75rem;color:#999;">（未設價錢）</div>')) +
             '</div>';
         });
       });
