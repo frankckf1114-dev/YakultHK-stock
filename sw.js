@@ -1,5 +1,5 @@
-// stock-v71：導航不攔截，避免安裝後卡在啟動畫面
-const CACHE = 'stock-v71';
+// stock-v72：導航不攔截，避免安裝後卡在啟動畫面
+const CACHE = 'stock-v72';
 const ASSETS = [
   './',
   './index.html',
