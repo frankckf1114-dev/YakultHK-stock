@@ -901,7 +901,6 @@
       <div class="card">
         <div class="card-title">集團價錢</div>
         <div id="scheduleSummary" style="font-size:0.85rem;color:var(--muted);"></div>
-        <button type="button" id="priceRefreshBtn" class="btn btn-primary" style="margin-top:12px;" onclick="refreshPricesFromCloud()">更新</button>
       </div>
     </div>
     <div id="page-settings" class="hidden">
@@ -2934,59 +2933,6 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       renderScheduleSummary();
     }
 
-
-    // 價錢頁「更新」：只由雲端 pull 最新集團價錢，唔上傳、唔改本地記錄
-    async function refreshPricesFromCloud() {
-      const btn = $('priceRefreshBtn');
-      const s = getSyncSettings();
-      if (!s.enabled) { showToast('請先開啟同步'); return; }
-      if (!isSyncConfigured()) { showToast('請完成 URL、key、同步碼'); return; }
-      if (btn) { btn.disabled = true; btn.textContent = '更新中…'; }
-      showToast('更新緊價錢…');
-      try {
-        let base = (s.url || '').trim().replace(/\/$/, '');
-        base = base.replace(/\/rest\/v1\/?$/i, '');
-        const team = encodeURIComponent(s.team);
-        const headers = { 'apikey': s.key, 'Authorization': 'Bearer ' + s.key, 'Content-Type': 'application/json' };
-        const res = await fetch(base + '/rest/v1/inventory_sync?team_code=eq.' + team + '&select=payload,updated_at', { headers });
-        const text = await res.text();
-        if (!res.ok) throw new Error('讀取HTTP' + res.status);
-        let rows = [];
-        try { rows = JSON.parse(text || '[]'); } catch (e) { rows = []; }
-        const remotePayload = rows && rows.length ? rows[0].payload : null;
-        const remoteSchedule = remotePayload && remotePayload.schedule;
-        if (!remoteSchedule || typeof remoteSchedule !== 'object' || !Object.keys(remoteSchedule).length) {
-          showToast('雲端暫時未有集團價錢');
-          renderScheduleSummary();
-          return;
-        }
-        // 合併：雲端同集團同期間優先，本機獨有期間保留；空雲端唔覆寫（上面已攔截）
-        const local = loadScheduleData();
-        const merged = {};
-        const chains = {};
-        Object.keys(local || {}).forEach(c => { chains[c] = true; });
-        Object.keys(remoteSchedule).forEach(c => { chains[c] = true; });
-        Object.keys(chains).forEach(chain => {
-          const byDate = {};
-          ((local || {})[chain] || []).forEach(e => { if (e && e.effectiveDate) byDate[e.effectiveDate] = e; });
-          const remoteList = Array.isArray(remoteSchedule[chain]) ? remoteSchedule[chain]
-            : (remoteSchedule[chain] && remoteSchedule[chain].effectiveDate ? [remoteSchedule[chain]] : []);
-          remoteList.forEach(e => { if (e && e.effectiveDate) byDate[e.effectiveDate] = e; });
-          merged[chain] = Object.keys(byDate).sort().map(d => byDate[d]);
-        });
-        const normalized = normalizeScheduleData(merged);
-        localStorage.setItem('yakult_scheduled_prices', JSON.stringify(normalized));
-        const remoteAt = (remotePayload.meta && remotePayload.meta.updatedAt) || (rows[0] && rows[0].updated_at) || '';
-        if (remoteAt) localStorage.setItem('yakult_schedule_updated_at', remoteAt);
-        renderScheduleSummary();
-        showToast('已更新最新集團價錢');
-      } catch (e) {
-        console.error(e);
-        showToast('更新價錢失敗，請檢查網絡／同步設定');
-      } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '更新'; }
-      }
-    }
 
     // 將預計轉價寫入歷史：只改 [本段生效日, 下一段生效日) 的記錄，不影響更早日期
     function applyScheduleToHistory(chain, effectiveDate, prices) {
