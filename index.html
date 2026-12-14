@@ -2504,6 +2504,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
         deliveryAccounts: loadDeliveryList('yakult_delivery_accounts'),
         deliveryOrders: loadDeliveryList('yakult_delivery_orders'),
         deliveryReports: loadDeliveryList('yakult_delivery_reports'),
+        locations: loadDeliveryList('yakult_locations'),
         meta: {
           updatedBy: s.name || 'unknown',
           updatedAt: new Date().toISOString()
@@ -2609,10 +2610,26 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       out.deliveryReports = mergeDeliveryList(out.deliveryReports || loadDeliveryList('yakult_delivery_reports'),
         (remotePayload.deliveryReports || []).map(r => Object.assign({}, r, { number: r.id })), false)
         .map(r => { const c = Object.assign({}, r); delete c.number; return c; });
+      out.locations = mergeDeliveryList(out.locations || loadDeliveryList('yakult_locations'),
+        (remotePayload.locations || []).map(r => Object.assign({}, r, { number: r.id })), false)
+        .map(r => { const c = Object.assign({}, r); delete c.number; return c; });
+      // 店舖位置分組：本機未分而雲端有就補返，唔好洗走
+      (function(){
+        const remoteLoc = {};
+        const collect = arr => (arr || []).forEach(st => { if (st && st.locationId) remoteLoc[st.id] = st.locationId; });
+        collect(remotePayload.stores);
+        const rr = remotePayload.regions && remotePayload.regions.regions;
+        if (rr) Object.keys(rr).forEach(k => collect(rr[k] && rr[k].stores));
+        const fill = arr => (arr || []).forEach(st => { if (st && !st.locationId && remoteLoc[st.id]) st.locationId = remoteLoc[st.id]; });
+        fill(out.stores);
+        const lr = out.regions && out.regions.regions;
+        if (lr) Object.keys(lr).forEach(k => fill(lr[k] && lr[k].stores));
+      })();
       try {
         localStorage.setItem('yakult_delivery_accounts', JSON.stringify(out.deliveryAccounts));
         localStorage.setItem('yakult_delivery_orders', JSON.stringify(out.deliveryOrders));
         localStorage.setItem('yakult_delivery_reports', JSON.stringify(out.deliveryReports));
+        localStorage.setItem('yakult_locations', JSON.stringify(out.locations));
       } catch(e) {}
       return out;
     }
@@ -2637,6 +2654,10 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
         localStorage.setItem('yakult_delivery_reports', JSON.stringify(
           mergeDeliveryList(loadDeliveryList('yakult_delivery_reports'),
             (payload.deliveryReports || []).map(r => Object.assign({}, r, { number: r.id })), false)
+            .map(r => { const c = Object.assign({}, r); delete c.number; return c; })));
+        localStorage.setItem('yakult_locations', JSON.stringify(
+          mergeDeliveryList(loadDeliveryList('yakult_locations'),
+            (payload.locations || []).map(r => Object.assign({}, r, { number: r.id })), false)
             .map(r => { const c = Object.assign({}, r); delete c.number; return c; })));
       } catch(e) {}
       const result = safeWriteMergedRecords(local, remoteRecs, { applyTombstones: !remoteSparse });
