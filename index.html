@@ -2504,7 +2504,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       const src = normalizeScheduleData(sourceSchedule || {});
       Object.keys(src).forEach(chain => {
         (src[chain] || []).forEach(se => {
-          if (!se || (!se.note && !se.specials)) return;
+          if (!se || (!se.note && !se.specials && !se.originalPrices)) return;
           if (!out[chain]) out[chain] = [];
           let be = out[chain].find(e => e.effectiveDate === se.effectiveDate);
           if (!be) {
@@ -2514,6 +2514,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
           }
           if (!be.note && se.note) be.note = se.note;
           if (!be.specials && se.specials) be.specials = se.specials;
+          if (!be.originalPrices && se.originalPrices) be.originalPrices = se.originalPrices;
           if (!be.endDate && se.endDate) be.endDate = se.endDate;
         });
         if (out[chain]) out[chain].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
@@ -2555,8 +2556,8 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
             (remotePayload.schedule[chain] || []).forEach(e => {
               if (e && e.effectiveDate) {
                 const prev = byDate[e.effectiveDate];
-                byDate[e.effectiveDate] = (prev && ((prev.note && !e.note) || (prev.specials && !e.specials)))
-                  ? Object.assign({}, e, prev.note && !e.note ? { note: prev.note } : {}, prev.specials && !e.specials ? { specials: prev.specials } : {}) : e;
+                byDate[e.effectiveDate] = (prev && ((prev.note && !e.note) || (prev.specials && !e.specials) || (prev.originalPrices && !e.originalPrices)))
+                  ? Object.assign({}, e, prev.note && !e.note ? { note: prev.note } : {}, prev.specials && !e.specials ? { specials: prev.specials } : {}, prev.originalPrices && !e.originalPrices ? { originalPrices: prev.originalPrices } : {}) : e;
               }
             });
             mergedSchedule[chain] = Object.keys(byDate).sort().map(d => byDate[d]);
@@ -2978,11 +2979,12 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
               if (e.endDate) entry.endDate = e.endDate;
               if (e.note) entry.note = e.note;
               if (e.specials && typeof e.specials === 'object') entry.specials = e.specials;
+              if (e.originalPrices && typeof e.originalPrices === 'object') entry.originalPrices = e.originalPrices;
               return entry;
             })
             .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
         } else if (v.effectiveDate) {
-          out[chain] = [Object.assign({ effectiveDate: v.effectiveDate, prices: v.prices || {} }, v.endDate ? { endDate: v.endDate } : {}, v.note ? { note: v.note } : {}, (v.specials && typeof v.specials === 'object') ? { specials: v.specials } : {})];
+          out[chain] = [Object.assign({ effectiveDate: v.effectiveDate, prices: v.prices || {} }, v.endDate ? { endDate: v.endDate } : {}, v.note ? { note: v.note } : {}, (v.specials && typeof v.specials === 'object') ? { specials: v.specials } : {}, (v.originalPrices && typeof v.originalPrices === 'object') ? { originalPrices: v.originalPrices } : {})];
         }
       });
       return out;
@@ -3163,9 +3165,12 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
             if (p.id === 'lt') label = 'LT';
             const priceText = formatPriceLabel(p.id, v);
             const isSpecial = !!(e.specials && e.specials[p.id]);
+            const orig = e.originalPrices && parseFloat(e.originalPrices[p.id]);
+            const origHtml = (isSpecial && orig > parseFloat(v))
+              ? ' <span style="color:#111;text-decoration:line-through;font-weight:400;">$' + (Math.round(orig * 10) / 10) + '</span>' : '';
             return '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:0.8rem;line-height:1.8;padding:2px 0;white-space:nowrap;">' +
               '<span style="flex:1;min-width:0;">' + label + '</span>' +
-              '<span style="flex-shrink:0;font-variant-numeric:tabular-nums;font-family:ui-monospace,Menlo,Consolas,monospace;' + (isSpecial ? 'color:#c62828;font-weight:700;' : '') + '">' + priceText + '</span>' +
+              '<span style="flex-shrink:0;font-variant-numeric:tabular-nums;font-family:ui-monospace,Menlo,Consolas,monospace;' + (isSpecial ? 'color:#c62828;font-weight:700;' : '') + '">' + priceText + origHtml + '</span>' +
               '</div>';
           }).filter(Boolean).join('');
           const noteHtml = e.note ? '<div style="color:#c62828;font-weight:700;font-size:0.85rem;margin:2px 0 4px;">' + String(e.note).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</div>' : '';
