@@ -1,5 +1,5 @@
-// stock-v79：設定頁分類清單；導航不攔截，避免安裝後卡在啟動畫面
-const CACHE = 'stock-v79';
+// stock-v80：設定頁分類清單；導航不攔截，避免安裝後卡在啟動畫面
+const CACHE = 'stock-v80';
 const ASSETS = [
   './',
   './index.html',

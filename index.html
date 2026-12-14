@@ -3166,7 +3166,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
             const priceText = formatPriceLabel(p.id, v);
             const isSpecial = !!(e.specials && e.specials[p.id]);
             const orig = e.originalPrices && parseFloat(e.originalPrices[p.id]);
-            const origHtml = (isSpecial && orig > parseFloat(v))
+            const origHtml = (isSpecial && orig > 0)
               ? ' <span style="color:#111;text-decoration:line-through;font-weight:400;">$' + (Math.round(orig * 10) / 10) + '</span>' : '';
             return '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:0.8rem;line-height:1.8;padding:2px 0;white-space:nowrap;">' +
               '<span style="flex:1;min-width:0;">' + label + '</span>' +
