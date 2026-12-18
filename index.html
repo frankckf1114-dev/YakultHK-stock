@@ -2505,6 +2505,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
         deliveryOrders: loadDeliveryList('yakult_delivery_orders'),
         deliveryReports: loadDeliveryList('yakult_delivery_reports'),
         locations: loadDeliveryList('yakult_locations'),
+        deletedReportIds: loadDeliveryList('yakult_deleted_report_ids'),
         meta: {
           updatedBy: s.name || 'unknown',
           updatedAt: new Date().toISOString()
@@ -2522,7 +2523,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       const src = normalizeScheduleData(sourceSchedule || {});
       Object.keys(src).forEach(chain => {
         (src[chain] || []).forEach(se => {
-          if (!se || (!se.note && !se.specials && !se.originalPrices)) return;
+          if (!se || (!se.note && !se.specials && !se.originalPrices && !se.source && !se.sourceUrl)) return;
           if (!out[chain]) out[chain] = [];
           let be = out[chain].find(e => e.effectiveDate === se.effectiveDate);
           if (!be) {
@@ -2534,6 +2535,8 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
           if (!be.specials && se.specials) be.specials = se.specials;
           if (!be.originalPrices && se.originalPrices) be.originalPrices = se.originalPrices;
           if (!be.endDate && se.endDate) be.endDate = se.endDate;
+          if (!be.source && se.source) be.source = se.source;
+          if (!be.sourceUrl && se.sourceUrl) be.sourceUrl = se.sourceUrl;
         });
         if (out[chain]) out[chain].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
       });
@@ -2568,14 +2571,15 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
           Object.keys(remotePayload.schedule).forEach(c => { chains[c] = true; });
           Object.keys(chains).forEach(chain => {
             const byDate = {};
+            const segKey = e => e.effectiveDate + '|' + (e.endDate || '') + '|' + (e.note || '');
             ((out.schedule || {})[chain] || []).forEach(e => {
-              if (e && e.effectiveDate) byDate[e.effectiveDate] = e;
+              if (e && e.effectiveDate) byDate[segKey(e)] = e;
             });
             (remotePayload.schedule[chain] || []).forEach(e => {
               if (e && e.effectiveDate) {
-                const prev = byDate[e.effectiveDate];
-                byDate[e.effectiveDate] = (prev && ((prev.note && !e.note) || (prev.specials && !e.specials) || (prev.originalPrices && !e.originalPrices)))
-                  ? Object.assign({}, e, prev.note && !e.note ? { note: prev.note } : {}, prev.specials && !e.specials ? { specials: prev.specials } : {}, prev.originalPrices && !e.originalPrices ? { originalPrices: prev.originalPrices } : {}) : e;
+                const prev = byDate[segKey(e)];
+                byDate[segKey(e)] = (prev && ((prev.note && !e.note) || (prev.specials && !e.specials) || (prev.originalPrices && !e.originalPrices) || (prev.source && !e.source) || (prev.sourceUrl && !e.sourceUrl)))
+                  ? Object.assign({}, e, prev.note && !e.note ? { note: prev.note } : {}, prev.specials && !e.specials ? { specials: prev.specials } : {}, prev.originalPrices && !e.originalPrices ? { originalPrices: prev.originalPrices } : {}, prev.source && !e.source ? { source: prev.source } : {}, prev.sourceUrl && !e.sourceUrl ? { sourceUrl: prev.sourceUrl } : {}) : e;
               }
             });
             mergedSchedule[chain] = Object.keys(byDate).sort().map(d => byDate[d]);
@@ -2610,6 +2614,11 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       out.deliveryReports = mergeDeliveryList(out.deliveryReports || loadDeliveryList('yakult_delivery_reports'),
         (remotePayload.deliveryReports || []).map(r => Object.assign({}, r, { number: r.id })), false)
         .map(r => { const c = Object.assign({}, r); delete c.number; return c; });
+      out.deletedReportIds = Array.from(new Set([]
+        .concat(out.deletedReportIds || loadDeliveryList('yakult_deleted_report_ids') || [])
+        .concat(remotePayload.deletedReportIds || [])));
+      out.deliveryReports = (out.deliveryReports || [])
+        .filter(r => !out.deletedReportIds.includes(r.id));
       out.locations = mergeDeliveryList(out.locations || loadDeliveryList('yakult_locations'),
         (remotePayload.locations || []).map(r => Object.assign({}, r, { number: r.id })), false)
         .map(r => { const c = Object.assign({}, r); delete c.number; return c; });
@@ -2630,6 +2639,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
         localStorage.setItem('yakult_delivery_orders', JSON.stringify(out.deliveryOrders));
         localStorage.setItem('yakult_delivery_reports', JSON.stringify(out.deliveryReports));
         localStorage.setItem('yakult_locations', JSON.stringify(out.locations));
+        localStorage.setItem('yakult_deleted_report_ids', JSON.stringify(out.deletedReportIds));
       } catch(e) {}
       return out;
     }
@@ -3039,11 +3049,13 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
               if (e.note) entry.note = e.note;
               if (e.specials && typeof e.specials === 'object') entry.specials = e.specials;
               if (e.originalPrices && typeof e.originalPrices === 'object') entry.originalPrices = e.originalPrices;
+              if (e.source) entry.source = e.source;
+              if (e.sourceUrl) entry.sourceUrl = e.sourceUrl;
               return entry;
             })
             .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
         } else if (v.effectiveDate) {
-          out[chain] = [Object.assign({ effectiveDate: v.effectiveDate, prices: v.prices || {} }, v.endDate ? { endDate: v.endDate } : {}, v.note ? { note: v.note } : {}, (v.specials && typeof v.specials === 'object') ? { specials: v.specials } : {}, (v.originalPrices && typeof v.originalPrices === 'object') ? { originalPrices: v.originalPrices } : {})];
+          out[chain] = [Object.assign({ effectiveDate: v.effectiveDate, prices: v.prices || {} }, v.endDate ? { endDate: v.endDate } : {}, v.note ? { note: v.note } : {}, (v.specials && typeof v.specials === 'object') ? { specials: v.specials } : {}, (v.originalPrices && typeof v.originalPrices === 'object') ? { originalPrices: v.originalPrices } : {}, v.source ? { source: v.source } : {}, v.sourceUrl ? { sourceUrl: v.sourceUrl } : {})];
         }
       });
       return out;
@@ -3063,6 +3075,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       for (let i = 0; i < list.length; i++) {
         if (list[i].effectiveDate > date) break;
         if (list[i].endDate && date > list[i].endDate) continue;
+        if (!list[i].prices || !Object.keys(list[i].prices).length) continue; // 全店折 note 段唔係價錢段
         best = list[i];
       }
       return best;
@@ -3210,7 +3223,8 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
           const isCurrent = e.effectiveDate <= today && !getNextScheduleEntry(chain, e.effectiveDate);
           // isCurrent: 若下一段也存在但未生效，本段仍是進行中
           const next = getNextScheduleEntry(chain, e.effectiveDate);
-          const activeNow = e.effectiveDate <= today && (!e.endDate || today <= e.endDate) && (!next || next.effectiveDate > today);
+          // 有結束日期跟結束日期（佳寶8折去到12-27，唔因下一段出現就當已過）
+          const activeNow = e.effectiveDate <= today && (e.endDate ? today <= e.endDate : (!next || next.effectiveDate > today));
           const upcoming = e.effectiveDate > today;
           let tag = '';
           if (activeNow) tag = '<span style="color:#2e7d32;font-size:0.75rem;">（進行中）</span>';
@@ -3232,10 +3246,18 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
               '<span style="flex-shrink:0;font-variant-numeric:tabular-nums;font-family:ui-monospace,Menlo,Consolas,monospace;' + (isSpecial ? 'color:#c62828;font-weight:700;' : '') + '">' + priceText + origHtml + '</span>' +
               '</div>';
           }).filter(Boolean).join('');
-          const noteHtml = e.note ? '<div style="color:#c62828;font-weight:700;font-size:0.85rem;margin:2px 0 4px;">' + String(e.note).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</div>' : '';
+          const escH = t => String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+          const noteHtml = e.note ? '<div style="color:#c62828;font-weight:700;font-size:0.85rem;margin:2px 0 4px;">' + escH(e.note) + '</div>' : '';
+          let sourceHtml = '';
+          if (e.note && e.source) {
+            const url = e.sourceUrl || (/^https?:\/\//.test(e.source) ? e.source : '');
+            sourceHtml = url
+              ? '<div style="font-size:0.75rem;margin:0 0 4px;"><a href="' + escH(url) + '" target="_blank" rel="noopener" style="color:#1565c0;text-decoration:underline;">來源：' + escH(e.source) + ' ↗</a></div>'
+              : '<div style="font-size:0.75rem;color:#888;margin:0 0 4px;">來源：' + escH(e.source) + '</div>';
+          }
           html += '<div style="padding:8px 0;border-bottom:1px solid #f0f0f0;">' +
             '<div style="margin-bottom:4px;white-space:nowrap;">' + (e.effectiveDate || '') + (e.endDate ? ' 至 ' + e.endDate : ' 起') + ' ' + tag + '</div>' +
-            noteHtml +
+            noteHtml + sourceHtml +
             (priceLines || (e.note ? '' : '<div style="font-size:0.75rem;color:#999;">（未設價錢）</div>')) +
             '</div>';
         });
@@ -3616,6 +3638,191 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       // 已移除店名搜尋
     }
 
+
+    // ---------- 建議目標存貨（同原生版：同價同間隔中位數，唔用平均數，唔混合特價/正價） ----------
+    function rowsPerStrip(pid){ return pid === '10pack' ? 5 : (['5pack','lt','grape'].indexOf(pid) >= 0 ? 10 : 0); }
+    function addDaysStr(date, days){
+      const d = new Date(date + 'T12:00:00'); d.setDate(d.getDate() + days);
+      return formatLocalDate(d);
+    }
+    function weekdayMon1(date){ const g = new Date(date + 'T12:00:00').getDay(); return g === 0 ? 7 : g; }
+    function daysToNextVisit(store, date){
+      if (!store || !Array.isArray(store.visitDays) || !store.visitDays.length) return 0;
+      for (let off = 1; off <= 14; off++) {
+        const d = addDaysStr(date, off);
+        if (store.visitDays.indexOf(weekdayMon1(d)) < 0) continue;
+        if (d === '2026-12-22' || d === '2026-12-25') return off + 1; // 聖誕週二五順延三六
+        return off;
+      }
+      return 0;
+    }
+    function scheduleEntryCovering(chain, date){
+      const list = loadScheduleData()[chain] || [];
+      for (const e of list) {
+        if (e.effectiveDate <= date && (!e.endDate || date <= e.endDate)
+            && e.prices && Object.keys(e.prices).length) return e;
+      }
+      return null;
+    }
+    function schedulePriceOn(chain, pid, date){
+      const e = scheduleEntryCovering(chain, date);
+      if (!e || e.prices[pid] == null) return null;
+      return parseFloat(e.prices[pid]);
+    }
+    function medianOf(vals){
+      const a = vals.slice().sort((x,y) => x - y), n = a.length;
+      return n % 2 ? a[(n-1)/2] : (a[n/2-1] + a[n/2]) / 2;
+    }
+    function trimNum(v){ return v === Math.floor(v) ? String(v) : v.toFixed(1); }
+    function suggestedTarget(storeId, pid, date){
+      const rps = rowsPerStrip(pid); if (!rps) return null;
+      const store = STORES.find(x => x.id === storeId); if (!store) return null;
+      const chain = store.chain;
+      const curPrice = schedulePriceOn(chain, pid, date);
+      if (curPrice == null) return null;
+      const interval = daysToNextVisit(store, date); if (!interval) return null;
+      const nextDate = addDaysStr(date, interval);
+      const matchInterval = (nextDate === '2026-12-23' || nextDate === '2026-12-26') ? interval - 1 : interval;
+      const startWeekday = weekdayMon1(date);
+      let regularToday = false;
+      const todayEntry = scheduleEntryCovering(chain, date);
+      if (todayEntry && todayEntry.specials && !todayEntry.specials[pid]) regularToday = true;
+      const list = loadData().filter(r => r.storeId === storeId).sort((a,b) => a.date.localeCompare(b.date));
+      const segs = [];
+      for (let i = 1; i < list.length; i++) {
+        const prev = list[i-1], curr = list[i];
+        if (curr.date >= date) continue;
+        if (weekdayMon1(prev.date) !== startWeekday) continue;
+        const gap = Math.round((new Date(curr.date+'T12:00:00') - new Date(prev.date+'T12:00:00')) / 86400000);
+        if (gap !== matchInterval) continue;
+        const pe = prev.products && prev.products[pid];
+        const ce = curr.products && curr.products[pid];
+        const prevEff = getEffectiveStock(pe);
+        if (prevEff == null || prevEff <= 0 || !ce || ce.stock == null) continue;
+        const sold = prevEff - ce.stock;
+        if (sold < 0 || sold > prevEff) continue;
+        segs.push({ prev: prev.date, curr: curr.date, sold: sold,
+          entryPrice: (pe && pe.price != null) ? parseFloat(pe.price) : null,
+          schedPrice: schedulePriceOn(chain, pid, prev.date) });
+      }
+      const unverified = regularToday
+        ? segs.filter(g => g.schedPrice == null && (g.entryPrice == null || Math.abs(g.entryPrice - curPrice) <= 0.001)).map(g => g.sold)
+        : [];
+      const unverifiedMedian = unverified.length ? medianOf(unverified) : Infinity;
+      const wk = ['日','一','二','三','四','五','六'];
+      let sales = [], lines = [], inferredCount = 0;
+      segs.forEach((g, i) => {
+        let inferred = false;
+        if (g.schedPrice != null) {
+          if (Math.abs(g.schedPrice - curPrice) > 0.001) return;
+        } else if (!regularToday) {
+          if (g.entryPrice == null || Math.abs(g.entryPrice - curPrice) > 0.001) return;
+        } else {
+          if (g.entryPrice != null && Math.abs(g.entryPrice - curPrice) > 0.001) return;
+          let nMax = -1;
+          if (i > 0) nMax = Math.max(nMax, segs[i-1].sold);
+          if (i + 1 < segs.length) nMax = Math.max(nMax, segs[i+1].sold);
+          if (nMax <= 0) return;
+          if (g.sold > 0.65 * nMax) return;
+          if (g.sold > unverifiedMedian) return;
+          inferred = true;
+        }
+        sales.push(g.sold);
+        if (inferred) inferredCount++;
+        lines.push(g.prev.slice(5) + ' ' + wk[new Date(g.prev+'T12:00:00').getDay()] + ' → '
+          + g.curr.slice(5) + ' ' + wk[new Date(g.curr+'T12:00:00').getDay()]
+          + '　賣 ' + g.sold + '排（' + trimNum(g.sold / rps) + '條）' + (inferred ? ' 推算正價' : ''));
+      });
+      if (!sales.length) return null;
+      if (sales.length > 6) { sales = sales.slice(-6); lines = lines.slice(-6); }
+      let median = medianOf(sales);
+      if (matchInterval > 0 && interval !== matchInterval) median = median * interval / matchInterval;
+      const targetStrips = Math.max(1, Math.ceil(median / rps));
+      return { targetStrips: targetStrips, targetRows: targetStrips * rps, price: curPrice,
+        intervalDays: interval, nextVisitDate: nextDate, medianRows: median,
+        sampleCount: sales.length, segmentLines: lines, regularPrice: regularToday };
+    }
+    let _targetHints = {};
+    function updateTargetHint(pid){
+      const el = $('targetHint-' + pid); if (!el) return;
+      const storeId = ($('storeSelect') && $('storeSelect').value) || '';
+      const date = ($('recordDate') && $('recordDate').value) || todayStr();
+      const hint = storeId ? suggestedTarget(storeId, pid, date) : null;
+      _targetHints[pid] = hint;
+      if (!hint) { el.innerHTML = ''; return; }
+      const rps = rowsPerStrip(pid);
+      const curRaw = $('stock-' + pid) ? $('stock-' + pid).value : '';
+      const cur = curRaw === '' ? 0 : (parseInt(curRaw, 10) || 0);
+      const need = hint.targetRows - cur;
+      const orderRows = need <= 0 ? 0 : Math.ceil(need / rps) * rps;
+      el.innerHTML = '目標存貨 ' + hint.targetStrips + '條，建議落 ' + (orderRows / rps) + '條'
+        + ' <button type="button" onclick="showTargetHintDetail(\'' + pid + '\')" '
+        + 'style="border:1px solid #ccc;background:#fff;color:#888;border-radius:50%;width:16px;height:16px;'
+        + 'font-size:0.65rem;line-height:1;padding:0;cursor:pointer;vertical-align:middle;">?</button>';
+    }
+    function showTargetHintDetail(pid){
+      const hint = _targetHints[pid]; if (!hint) return;
+      const storeId = ($('storeSelect') && $('storeSelect').value) || '';
+      const store = STORES.find(x => x.id === storeId);
+      const prod = PRODUCTS.find(x => x.id === pid);
+      const date = ($('recordDate') && $('recordDate').value) || todayStr();
+      const rps = rowsPerStrip(pid);
+      const wk = ['日','一','二','三','四','五','六'];
+      const curRaw = $('stock-' + pid) ? $('stock-' + pid).value : '';
+      const cur = curRaw === '' ? 0 : (parseInt(curRaw, 10) || 0);
+      const need = hint.targetRows - cur;
+      const orderRows = need <= 0 ? 0 : Math.ceil(need / rps) * rps;
+      let m = $('targetHintModal');
+      if (!m) {
+        m = document.createElement('div'); m.id = 'targetHintModal';
+        m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+        m.onclick = function(e){ if (e.target === m) m.style.display = 'none'; };
+        document.body.appendChild(m);
+      }
+      m.innerHTML = '<div style="background:#fff;color:#111;width:100%;max-width:420px;max-height:85vh;overflow:auto;border-radius:14px;padding:16px;">'
+        + '<div style="font-weight:700;font-size:1.05rem;margin-bottom:8px;">建議分析</div>'
+        + '<div>' + (store ? store.name : '') + ' ' + (prod ? prod.name.replace('益力多','') : pid) + '</div>'
+        + '<div>今日價 $' + hint.price + '</div>'
+        + '<div>今日 ' + date + '（' + wk[new Date(date+'T12:00:00').getDay()] + '）</div>'
+        + '<div>下次車期 ' + hint.nextVisitDate + '（' + wk[new Date(hint.nextVisitDate+'T12:00:00').getDay()] + '）· 隔' + hint.intervalDays + '日</div>'
+        + '<div style="margin-top:10px;font-weight:700;">' + (hint.regularPrice ? '正價同間隔過往銷量' : '同價同間隔過往銷量') + '（' + hint.sampleCount + '段）</div>'
+        + hint.segmentLines.map(l => '<div style="white-space:nowrap;">' + l + '</div>').join('')
+        + '<div style="background:#fff5f5;border-radius:10px;padding:10px;margin-top:10px;">'
+        + '<div>中位數 ' + trimNum(hint.medianRows) + '排（' + trimNum(hint.medianRows / rps) + '條）</div>'
+        + '<div style="color:#c62828;font-weight:700;">建議目標 ' + hint.targetStrips + '條</div>'
+        + '<div>今次存貨 ' + cur + '排 · 建議落 ' + (orderRows / rps) + '條</div></div>'
+        + '<div style="font-size:0.75rem;color:#888;margin-top:8px;">唔出尾數：' + (pid === '10pack' ? 'Y10 以5排=1條計' : 'Y5/LT/MU 以10排=1條計') + '</div>'
+        + '<div style="text-align:right;margin-top:10px;"><button type="button" onclick="document.getElementById(\'targetHintModal\').style.display=\'none\'" style="border:none;background:none;color:#00897b;font-size:0.95rem;cursor:pointer;">關閉</button></div>'
+        + '</div>';
+      m.style.display = 'flex';
+    }
+
+    // ---------- 下拉更新（歷史／價錢頁） ----------
+    function setupPullRefresh(){
+      ['page-history','page-prices'].forEach(function(pageId){
+        const page = $(pageId); if (!page || page._pullBound) return;
+        page._pullBound = true;
+        let startY = null, pulling = false;
+        page.addEventListener('touchstart', function(e){
+          startY = (window.scrollY <= 0 && e.touches.length === 1) ? e.touches[0].clientY : null;
+          pulling = false;
+        }, { passive: true });
+        page.addEventListener('touchmove', function(e){
+          if (startY == null) return;
+          const dy = e.touches[0].clientY - startY;
+          if (dy > 70 && !pulling) {
+            pulling = true;
+            showToast('更新中…');
+            Promise.resolve(syncNow(false, true)).then(function(){
+              if (pageId === 'page-history') renderHistory(); else renderScheduleSummary();
+              showToast('已更新');
+            }).catch(function(){ showToast('更新失敗'); });
+          }
+        }, { passive: true });
+        page.addEventListener('touchend', function(){ startY = null; }, { passive: true });
+      });
+    }
+
     function renderProductForms() {
       const list = $('productsList');
       if (!list) return;
@@ -3639,7 +3846,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
               </div>
               <div>
                 <label>今次存貨（${isBottleUnit(p.id) ? '支' : '排'}）</label>
-                <input type="number" class="stock-input" id="stock-${p.id}" min="0" step="1" inputmode="numeric" enterkeyhint="next" placeholder="" oninput="calcSuggest('${p.id}')">
+                <input type="number" class="stock-input" id="stock-${p.id}" min="0" step="1" inputmode="numeric" enterkeyhint="next" placeholder="" oninput="calcSuggest('${p.id}');updateTargetHint('${p.id}')">
               </div>
               <div class="sales-price">
                 <div class="sold-wrap">
@@ -3661,6 +3868,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
           ${prods.map(p => `
             <div class="product-card" data-pid="${p.id}" id="prod-order-${p.id}">
               <div class="product-name">${p.name}</div>
+              <div id="targetHint-${p.id}" style="font-size:0.75rem;color:#999;margin:2px 0 6px;"></div>
               <label>實際落貨（${isBottleUnit(p.id) ? '支' : '排'}）</label>
               <input type="number" class="stock-input" id="order-${p.id}" min="0" step="1" inputmode="numeric" placeholder="" oninput="checkOrderAdvice('${p.id}')">
             </div>
@@ -3668,6 +3876,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
         </div>`;
       list.innerHTML = stockBlock + orderBlock;
       setupEnterNavigation();
+      prods.forEach(p => updateTargetHint(p.id));
     }
 
     // Enter：先走完所有「今次存貨」，再走「落貨」；最後一欄 → 儲存
@@ -4981,13 +5190,21 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       return 1 + Math.round((date - firstThursday) / (7 * 86400000));
     }
     function shiftWeek(n){ weeklyOffset += n; renderWeeklyReport(); }
+    function weekSunday(offset){
+      const d = new Date(); d.setDate(d.getDate() + (offset || 0) * 7);
+      d.setDate(d.getDate() - d.getDay()); // 星期日開始
+      return d;
+    }
+    function weekNumberOf(offset){
+      const thu = weekSunday(offset); thu.setDate(thu.getDate() + 4);
+      return isoWeek(thu);
+    }
     function fillWeekSelect(){
       const sel = $('weekSelect'); if(!sel || sel.options.length) return;
       for(let i = 0; i > -12; i--){
-        const end = new Date(); end.setDate(end.getDate() + i * 7);
         const opt = document.createElement('option');
         opt.value = i;
-        opt.textContent = '第' + isoWeek(end) + '週';
+        opt.textContent = '第' + weekNumberOf(i) + '週';
         sel.appendChild(opt);
       }
     }
@@ -5042,10 +5259,12 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
 
     function renderWeeklyReport(){
       const el = $('weeklyReport'); if(!el) return;
-      const end = new Date(); end.setDate(end.getDate() + weeklyOffset * 7);
-      const start = new Date(end); start.setDate(start.getDate() - 7);
+      // 一週星期日至下星期六；銷量計星期一至六記數（反映上星期六日至星期五銷量）
+      const start = weekSunday(weeklyOffset);
+      const end = new Date(start); end.setDate(end.getDate() + 6);
+      const mon = new Date(start); mon.setDate(mon.getDate() + 1);
       const fmt = function(d){ return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
-      $('weeklyTitle').textContent = '第' + isoWeek(end) + '週銷量（' + fmt(start) + ' 至 ' + fmt(end) + '）';
+      $('weeklyTitle').textContent = '第' + weekNumberOf(weeklyOffset) + '週銷量（' + fmt(start) + ' 至 ' + fmt(end) + '）';
       const names = {'5pack':'五支裝','10pack':'十支裝','lt':'LT','grape':'青提味'};
       const bottles = {'5pack':5,'10pack':10,'lt':5,'grape':5};
       const recs = (loadData() || []).slice().sort(function(a,b){ return a.storeId === b.storeId ? (a.date < b.date ? -1 : 1) : (a.storeId < b.storeId ? -1 : 1); });
@@ -5059,7 +5278,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
         const tot = {}; let daysTot = 0;
         for(let i = 1; i < rs.length; i++){
           const a = rs[i-1], b = rs[i];
-          if(!(b.date > fmt(start) && b.date <= fmt(end))) continue;
+          if(!(b.date >= fmt(mon) && b.date <= fmt(end))) continue;
           const days = Math.round((new Date(b.date) - new Date(a.date)) / 86400000);
           if(days <= 0) continue;
           daysTot += days;
@@ -5860,9 +6079,8 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
     function fillReportWeekSelect(){
       const sel = $('reportWeekSelect'); if(!sel || sel.options.length) return;
       for(let i = 0; i > -12; i--){
-        const end = new Date(); end.setDate(end.getDate() + i * 7);
         const opt = document.createElement('option');
-        opt.value = i; opt.textContent = '第' + isoWeek(end) + '週';
+        opt.value = i; opt.textContent = '第' + weekNumberOf(i) + '週';
         sel.appendChild(opt);
       }
       const m = $('reportMonth');
@@ -7984,6 +8202,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
 
     // 啟動
     init();
+    setupPullRefresh();
   </script>
 
   <div id="suggestDetailModal" class="hidden" onclick="if(event.target===this)closeSuggestDetail()" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.45); z-index:9999; align-items:flex-end; justify-content:center;">

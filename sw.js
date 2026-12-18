@@ -1,5 +1,5 @@
-// stock-v84：設定頁分類清單；導航不攔截，避免安裝後卡在啟動畫面
-const CACHE = 'stock-v84';
+// stock-v86：目標存貨提示、價錢來源連結、下拉更新、週銷量星期日至六
+const CACHE = 'stock-v86';
 const ASSETS = [
   './',
   './index.html',
