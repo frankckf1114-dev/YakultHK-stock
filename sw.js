@@ -1,5 +1,5 @@
-// stock-v86：目標存貨提示、價錢來源連結、下拉更新、週銷量星期日至六
-const CACHE = 'stock-v86';
+// stock-v87：目標存貨提示、價錢來源連結、下拉更新、週銷量星期日至六
+const CACHE = 'stock-v87';
 const ASSETS = [
   './',
   './index.html',

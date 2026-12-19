@@ -3733,7 +3733,19 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
           + g.curr.slice(5) + ' ' + wk[new Date(g.curr+'T12:00:00').getDay()]
           + '　賣 ' + g.sold + '排（' + trimNum(g.sold / rps) + '條）' + (inferred ? ' 推算正價' : ''));
       });
-      if (!sales.length) return null;
+      if (!sales.length) {
+        // 有同間隔記錄但全部唔同價：唔溝價估數，俾說明（同原生版 v6.8）
+        if (!segs.length) return null;
+        const noneLines = segs.slice(-6).map(g => {
+          const shown = g.schedPrice != null ? g.schedPrice : g.entryPrice;
+          return g.prev.slice(5) + ' ' + wk[new Date(g.prev+'T12:00:00').getDay()] + ' → '
+            + g.curr.slice(5) + ' ' + wk[new Date(g.curr+'T12:00:00').getDay()]
+            + '　賣 ' + g.sold + '排' + (shown != null ? '（$' + trimNum(shown) + '）' : '（冇記錄價）');
+        });
+        return { targetStrips: 0, targetRows: 0, price: curPrice, intervalDays: interval,
+          nextVisitDate: nextDate, medianRows: 0, sampleCount: 0,
+          segmentLines: noneLines, regularPrice: regularToday };
+      }
       if (sales.length > 6) { sales = sales.slice(-6); lines = lines.slice(-6); }
       let median = medianOf(sales);
       if (matchInterval > 0 && interval !== matchInterval) median = median * interval / matchInterval;
@@ -3751,14 +3763,21 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       _targetHints[pid] = hint;
       if (!hint) { el.innerHTML = ''; return; }
       const rps = rowsPerStrip(pid);
+      if (hint.targetStrips <= 0) {
+        el.innerHTML = '暫無同價記錄，撳 ? 睇原因'
+          + ' <button type="button" onclick="showTargetHintDetail(\'' + pid + '\')" '
+          + 'style="border:1px solid #ccc;background:#fff;color:#888;border-radius:50%;width:30px;height:30px;'
+          + 'font-size:0.85rem;line-height:1;padding:0;cursor:pointer;vertical-align:middle;">?</button>';
+        return;
+      }
       const curRaw = $('stock-' + pid) ? $('stock-' + pid).value : '';
       const cur = curRaw === '' ? 0 : (parseInt(curRaw, 10) || 0);
       const need = hint.targetRows - cur;
       const orderRows = need <= 0 ? 0 : Math.ceil(need / rps) * rps;
       el.innerHTML = '目標存貨 ' + hint.targetStrips + '條，建議落 ' + (orderRows / rps) + '條'
         + ' <button type="button" onclick="showTargetHintDetail(\'' + pid + '\')" '
-        + 'style="border:1px solid #ccc;background:#fff;color:#888;border-radius:50%;width:16px;height:16px;'
-        + 'font-size:0.65rem;line-height:1;padding:0;cursor:pointer;vertical-align:middle;">?</button>';
+        + 'style="border:1px solid #ccc;background:#fff;color:#888;border-radius:50%;width:30px;height:30px;'
+        + 'font-size:0.85rem;line-height:1;padding:0;cursor:pointer;vertical-align:middle;">?</button>';
     }
     function showTargetHintDetail(pid){
       const hint = _targetHints[pid]; if (!hint) return;
@@ -3785,13 +3804,16 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
         + '<div>今日價 $' + hint.price + '</div>'
         + '<div>今日 ' + date + '（' + wk[new Date(date+'T12:00:00').getDay()] + '）</div>'
         + '<div>下次車期 ' + hint.nextVisitDate + '（' + wk[new Date(hint.nextVisitDate+'T12:00:00').getDay()] + '）· 隔' + hint.intervalDays + '日</div>'
-        + '<div style="margin-top:10px;font-weight:700;">' + (hint.regularPrice ? '正價同間隔過往銷量' : '同價同間隔過往銷量') + '（' + hint.sampleCount + '段）</div>'
+        + '<div style="margin-top:10px;font-weight:700;">' + (hint.targetStrips <= 0 ? '同間隔過往記錄（價錢唔同，唔溝嚟計）' : (hint.regularPrice ? '正價同間隔過往銷量' : '同價同間隔過往銷量') + '（' + hint.sampleCount + '段）') + '</div>'
         + hint.segmentLines.map(l => '<div style="white-space:nowrap;">' + l + '</div>').join('')
         + '<div style="background:#fff5f5;border-radius:10px;padding:10px;margin-top:10px;">'
-        + '<div>中位數 ' + trimNum(hint.medianRows) + '排（' + trimNum(hint.medianRows / rps) + '條）</div>'
-        + '<div style="color:#c62828;font-weight:700;">建議目標 ' + hint.targetStrips + '條</div>'
-        + '<div>今次存貨 ' + cur + '排 · 建議落 ' + (orderRows / rps) + '條</div></div>'
-        + '<div style="font-size:0.75rem;color:#888;margin-top:8px;">唔出尾數：' + (pid === '10pack' ? 'Y10 以5排=1條計' : 'Y5/LT/MU 以10排=1條計') + '</div>'
+        + (hint.targetStrips <= 0
+          ? '<div style="color:#c62828;font-weight:700;">今日價未有同價同間隔記錄</div><div>唔混合特價同正價數據，唔估目標存貨</div>'
+          : '<div>中位數 ' + trimNum(hint.medianRows) + '排（' + trimNum(hint.medianRows / rps) + '條）</div>'
+            + '<div style="color:#c62828;font-weight:700;">建議目標 ' + hint.targetStrips + '條</div>'
+            + '<div>今次存貨 ' + cur + '排 · 建議落 ' + (orderRows / rps) + '條</div>')
+        + '</div>'
+        + '<div style="font-size:0.75rem;color:#888;margin-top:8px;">' + (hint.targetStrips <= 0 ? '有同價記錄之後就會有建議' : '唔出尾數：' + (pid === '10pack' ? 'Y10 以5排=1條計' : 'Y5/LT/MU 以10排=1條計')) + '</div>'
         + '<div style="text-align:right;margin-top:10px;"><button type="button" onclick="document.getElementById(\'targetHintModal\').style.display=\'none\'" style="border:none;background:none;color:#00897b;font-size:0.95rem;cursor:pointer;">關閉</button></div>'
         + '</div>';
       m.style.display = 'flex';
