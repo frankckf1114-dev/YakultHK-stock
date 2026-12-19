@@ -1,5 +1,5 @@
-// stock-v87：目標存貨提示、價錢來源連結、下拉更新、週銷量星期日至六
-const CACHE = 'stock-v87';
+// stock-v88：已過特價唔顯示
+const CACHE = 'stock-v88';
 const ASSETS = [
   './',
   './index.html',

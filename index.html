@@ -3217,19 +3217,24 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
       const today = todayStr();
       let html = '';
       chains.forEach(chain => {
-        html += '<div style="font-weight:700;font-size:1rem;color:var(--text);margin:10px 0 2px;">' + chain + '</div>';
         const list = data[chain] || [];
-        list.forEach(e => {
-          const isCurrent = e.effectiveDate <= today && !getNextScheduleEntry(chain, e.effectiveDate);
-          // isCurrent: 若下一段也存在但未生效，本段仍是進行中
-          const next = getNextScheduleEntry(chain, e.effectiveDate);
-          // 有結束日期跟結束日期（佳寶8折去到12-27，唔因下一段出現就當已過）
-          const activeNow = e.effectiveDate <= today && (e.endDate ? today <= e.endDate : (!next || next.effectiveDate > today));
-          const upcoming = e.effectiveDate > today;
+        // 已過嘅特價唔顯示（Frank 2026-12-19）：只列進行中 + 即將，數據照保留唔刪。
+        // 全場折 note 段同價錢段分開計下一段，唔好俾 note 段遮住價錢段。
+        const visible = list.filter(e => {
+          if (e.endDate) return e.endDate >= today;
+          if (e.effectiveDate > today) return true;
+          const nextSameKind = list
+            .filter(o => (!!o.note) === (!!e.note) && o.effectiveDate > e.effectiveDate)
+            .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate))[0];
+          return !nextSameKind || nextSameKind.effectiveDate > today;
+        });
+        if (!visible.length) return;
+        html += '<div style="font-weight:700;font-size:1rem;color:var(--text);margin:10px 0 2px;">' + chain + '</div>';
+        visible.forEach(e => {
+          const activeNow = e.effectiveDate <= today;
           let tag = '';
           if (activeNow) tag = '<span style="color:#2e7d32;font-size:0.75rem;">（進行中）</span>';
-          else if (upcoming) tag = '<span style="color:#e65100;font-size:0.75rem;">（即將）</span>';
-          else tag = '<span style="color:#999;font-size:0.75rem;">（已過）</span>';
+          else tag = '<span style="color:#e65100;font-size:0.75rem;">（即將）</span>';
           const priceLines = PRODUCTS.map(p => {
             const v = e.prices && e.prices[p.id];
             if (v == null || v === '') return null;
@@ -3262,7 +3267,7 @@ grant select, insert, update on table inventory_sync to anon, authenticated;</pr
             '</div>';
         });
       });
-      $('scheduleSummary').innerHTML = html;
+      $('scheduleSummary').innerHTML = html || '暫無進行中或即將嘅價錢';
     }
 
     // 暫存同步到的網購價錢，供套用
